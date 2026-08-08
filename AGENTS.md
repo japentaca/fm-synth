@@ -18,21 +18,30 @@ sugerencia:
 | **Editor** | Cliente | No admite render de servidor: depende de API de audio del navegador (RT-4). |
 | **Biblioteca** | Render de servidor | Funciona sin JavaScript en el cliente (RF-34). |
 
-## APTS es la fuente de verdad operacional
+## APTS
 
-El backlog, las tareas activas, los bloqueos y los registros técnicos viven en APTS
-(`https://apts.informaticos.ar/mcp`), no en archivos locales. No crear listas de tareas
-paralelas en el repo.
+Las reglas de trabajo con APTS —backlog como fuente de verdad, identidad, credenciales,
+ciclo de ejecución, diario de resiliencia y el flujo de intake de bugs— **no se escriben
+acá**: son la sección gestionada de `CLAUDE.md`, entre `<!-- APTS:START -->` y
+`<!-- APTS:END -->`, generada desde el spec de APTS. No las dupliques en este archivo: una
+copia a mano se desincroniza en silencio y quedan dos versiones que se contradicen.
+
+Lo de abajo es lo que **sí** es de fm-synth y ningún generador puede saber.
 
 - **Project URL**: `https://github.com/japentaca/fm-synth`
-- Credenciales en `.env` (fuera de control de versiones). Nunca hardcodearlas.
+- Los items de backlog referencian sus RF/RNF/RT del SPEC en `source_ref`.
 
 ### Arranque — usar el lanzador, no el comando pelado
 
 ```
-./scripts/with-env.ps1 claude --dangerously-skip-permissions   # PowerShell
+./st.ps1                                                       # atajo de PowerShell
+./scripts/with-env.ps1 claude --dangerously-skip-permissions   # PowerShell, forma larga
 ./scripts/with-env.sh   opencode                               # sh / Git Bash
 ```
+
+`st.ps1` es solo el atajo: se planta en la raíz del proyecto, delega en
+`scripts/with-env.ps1` y añade `--dangerously-skip-permissions`. Lo que se le pase se
+reenvía a `claude` (`./st.ps1 --continue`).
 
 Los flags se pasan verbatim al comando: el lanzador no consume ninguno.
 
@@ -48,25 +57,12 @@ parsea en `sh` como asignación más comando.
 En Claude Code, además, un `.mcp.json` de proyecto requiere aprobación explícita; acá está
 concedida vía `enableAllProjectMcpServers` en `.claude/settings.local.json`.
 
-### Ciclo de trabajo
+### Agentes y comandos instalados
 
-1. `apts_next` para obtener el próximo item listo. Para orientación puntual,
-   `read_project_context`; para el loop de ejecución preferir `apts_next` /
-   `apts_workflow_step`.
-2. `register_task` con el `backlog_item_id`. Si ya hay una tarea activa para ese item
-   (`todo`, `in_progress`, `stalled`), APTS la retoma en vez de duplicarla.
-3. Implementar, probar y commitear.
-4. `log_agent_progress` y `heartbeat` durante la ejecución; `report_blocker` ante un
-   bloqueo real.
-5. `update_task_status` al cerrar.
-
-Ante un bug, usar `search_similar_bug_reports` antes de crear un item nuevo, y confirmar
-con el usuario antes de crearlo.
-
-### Respaldo local
-
-`.apts/agent-resilience-log.jsonl` es el respaldo local del rastro de ejecución.
-**Nunca escribir credenciales en ese archivo.**
+Los cuatro agentes de APTS están en `.claude/agents/` y los cinco comandos en
+`.claude/commands/`. Son salida del generador de adaptadores: **no se editan a mano**, se
+regeneran desde el spec. Para conducir el ciclo BMAD completo desde el SPEC, el agente es
+`APTS Method Orchestrator`.
 
 ## Reglas técnicas que no se negocian
 

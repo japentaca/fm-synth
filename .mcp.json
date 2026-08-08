@@ -1,8 +1,9 @@
 {
+  "_generated": "GENERADO — no editar; fuente: spec/apts-surface.json",
   "mcpServers": {
     "apts": {
       "type": "http",
-      "url": "https://apts.informaticos.ar/mcp",
+      "url": "${APTS_MCP_URL}",
       "headers": {
         "Authorization": "Bearer ${APTS_API_KEY}",
         "X-APTS-Project-Url": "${APTS_PROJECT_URL}",
