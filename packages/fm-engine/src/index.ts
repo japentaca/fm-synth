@@ -48,6 +48,7 @@ export {
 export {
   advanceOperator,
   createOperatorState,
+  Q32_PER_RADIAN,
   resetOperatorPhase,
   setOperatorFrequency,
   type OperatorState

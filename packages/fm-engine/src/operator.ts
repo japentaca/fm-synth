@@ -16,6 +16,14 @@ export function createOperatorState(): OperatorState {
   return { phase: 0, increment: 0 };
 }
 
+/**
+ * Fases Q32 por radián: la escala fija entre el índice de modulación estándar
+ * de PM/FM (en radianes, el argumento de las funciones de Bessel) y el
+ * `phaseOffset` que espera `advanceOperator`. Un desplazamiento de fase de
+ * `2π` radianes es una vuelta completa de la tabla, es decir `2^32` en Q32.
+ */
+export const Q32_PER_RADIAN = 0x1_0000_0000 / (2 * Math.PI);
+
 export function resetOperatorPhase(state: OperatorState): void {
   state.phase = 0;
 }
