@@ -5,10 +5,12 @@ import { MAX_SCALED_LEVEL, scaleOutputLevel, scaledLevelToGain } from './level';
  * Escalado por tecla, por velocidad de envolvente y sensibilidad a la
  * pulsación — RF-14, RF-15, RF-16.
  *
- * RF-17 (sensibilidad a la modulación de amplitud del LFO) queda fuera: su
- * efecto depende de la profundidad de un LFO que el motor todavía no
- * implementa (RF-18/19, historia aparte). El campo ya está validado y
- * persistido en `@fm/core`; esto no lo toca.
+ * RF-17 (sensibilidad a la modulación de amplitud del LFO) queda fuera de este
+ * módulo: `operatorGain` calcula la ganancia base del operador sin ella, y es
+ * `lfoAmplitudeGain` (lfo.ts) quien la aplica muestra a muestra en
+ * `renderVoiceInto`, porque depende del valor corriente del LFO, no de la nota
+ * ni de la velocidad de pulsación como los otros tres factores de este
+ * archivo.
  */
 
 const SEMITONES_PER_OCTAVE = 12;

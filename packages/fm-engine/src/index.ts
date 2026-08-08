@@ -47,6 +47,22 @@ export {
   scaleOutputLevel
 } from './level';
 export {
+  advanceLfo,
+  createLfoState,
+  lfoAmplitudeGain,
+  lfoDelaySeconds,
+  lfoFrequencyHz,
+  lfoPitchRatio,
+  MAX_AMPLITUDE_MOD_SENS,
+  MAX_LFO_DELAY,
+  MAX_LFO_DEPTH,
+  MAX_LFO_SPEED,
+  MAX_PITCH_MOD_SENS,
+  startLfo,
+  tuneLfoRate,
+  type LfoState
+} from './lfo';
+export {
   advanceOperator,
   createOperatorState,
   Q32_PER_RADIAN,

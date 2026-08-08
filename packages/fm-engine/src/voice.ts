@@ -16,6 +16,15 @@ import {
   pitchEnvelopeFactor,
   PITCH_ENVELOPE_CENTER_SCALED
 } from './frequency';
+import {
+  advanceLfo,
+  createLfoState,
+  lfoAmplitudeGain,
+  lfoPitchRatio,
+  startLfo,
+  tuneLfoRate,
+  type LfoState
+} from './lfo';
 import { operatorGain } from './scaling';
 import {
   advanceOperator,
@@ -92,6 +101,8 @@ export interface Voice {
    * ya lo tuvo antes en la misma nota.
    */
   lastFeedbackOperator: number;
+  /** LFO por voz (RF-18, RF-19). Se reserva con la voz, nunca en el render. */
+  readonly lfo: LfoState;
 }
 
 export function createVoice(): Voice {
@@ -118,7 +129,8 @@ export function createVoice(): Voice {
     pitchEnvelope: createEnvelopeState(),
     feedbackHistory1: new Float32Array(OPERATOR_COUNT),
     feedbackHistory2: new Float32Array(OPERATOR_COUNT),
-    lastFeedbackOperator: -1
+    lastFeedbackOperator: -1,
+    lfo: createLfoState()
   };
 }
 
@@ -182,6 +194,10 @@ export function tuneVoice(voice: Voice, patch: Patch, sampleRate: number): void 
 
   voice.headroom =
     activeOperators > 0 ? Math.min(1, (MAX_VOICE_EXCURSION * HEADROOM_SAFETY_MARGIN) / activeOperators) : 1;
+
+  // Retunea la velocidad del LFO sin tocar su fase, retardo ni rampa en curso:
+  // un cambio de patch a mitad de nota no produce discontinuidad (RF-24).
+  tuneLfoRate(voice.lfo, patch.lfo, sampleRate);
 }
 
 /**
@@ -232,6 +248,7 @@ export function startVoice(
     );
   }
   startEnvelope(voice.pitchEnvelope, patch.pitchEnvelope, sampleRate, PITCH_ENVELOPE_CENTER_SCALED);
+  startLfo(voice.lfo, patch.lfo, sampleRate);
 
   tuneVoice(voice, patch, sampleRate);
 }
@@ -348,13 +365,25 @@ export function renderVoiceInto(
   start = 0,
   end = output.length
 ): void {
-  const { operators, gains, envelopes, baseFrequencies, pitchEnvelope, feedbackHistory1, feedbackHistory2 } =
-    voice;
+  const {
+    operators,
+    gains,
+    envelopes,
+    baseFrequencies,
+    pitchEnvelope,
+    feedbackHistory1,
+    feedbackHistory2,
+    lfo
+  } = voice;
 
   // El algoritmo no cambia muestra a muestra: se resuelve una sola vez por
   // llamada, no dentro del bucle de audio.
   const feedbackOperator = ALGORITHMS[patch.algorithm - 1].feedbackOperator;
   const feedbackIndex = feedbackModulationIndex(patch.feedback);
+  const lfoWave = patch.lfo.wave;
+  const pitchModDepth = patch.lfo.pitchModDepth;
+  const pitchModSens = patch.lfo.pitchModSens;
+  const amplitudeModDepth = patch.lfo.amplitudeModDepth;
 
   // `setPatch` puede mover la realimentación a otro operador a mitad de nota
   // sin pasar por `startVoice`. Si el operador con el lazo cambió desde el
@@ -373,7 +402,16 @@ export function renderVoiceInto(
     let stealFadeDone = voice.stealing;
 
     advanceEnvelope(pitchEnvelope, patch.pitchEnvelope, sampleRate);
-    const pitchRatio = pitchEnvelopeFactor(pitchEnvelope.level);
+    // El LFO avanza siempre, tenga o no efecto audible esta nota: con sync
+    // inactivo su fase corre libre entre notas (RF-19), y saltarle el avance
+    // mientras las profundidades están en 0 la dejaría congelada — la
+    // siguiente nota con profundidad > 0 arrancaría desde una fase que no es
+    // la que le tocaba, y dos notas sin sync podrían coincidir por accidente.
+    const lfoValue = advanceLfo(lfo, lfoWave);
+    const pitchRatio =
+      pitchModDepth === 0
+        ? pitchEnvelopeFactor(pitchEnvelope.level)
+        : pitchEnvelopeFactor(pitchEnvelope.level) * lfoPitchRatio(lfoValue, pitchModDepth, pitchModSens);
 
     for (let op = 0; op < OPERATOR_COUNT; op += 1) {
       setOperatorFrequency(operators[op], baseFrequencies[op] * pitchRatio, sampleRate);
@@ -385,6 +423,10 @@ export function renderVoiceInto(
         patch.operators[op].rateScaling,
         voice.note
       );
+      const ampLfoGain =
+        amplitudeModDepth === 0
+          ? 1
+          : lfoAmplitudeGain(lfoValue, amplitudeModDepth, patch.operators[op].amplitudeModSens);
 
       let phaseOffset = 0;
       if (op === feedbackOperator) {
@@ -392,7 +434,8 @@ export function renderVoiceInto(
         phaseOffset = average * feedbackIndex * Q32_PER_RADIAN;
       }
 
-      const operatorSample = advanceOperator(operators[op], phaseOffset) * gains[op] * envelope;
+      const operatorSample =
+        advanceOperator(operators[op], phaseOffset) * gains[op] * envelope * ampLfoGain;
       sample += operatorSample;
 
       if (op === feedbackOperator) {
