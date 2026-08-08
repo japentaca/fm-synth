@@ -21,6 +21,7 @@ export {
   SUSTAIN_STAGE,
   type EnvelopeState
 } from './envelope';
+export { feedbackModulationIndex } from './feedback';
 export {
   A4_FREQUENCY,
   A4_MIDI_NOTE,

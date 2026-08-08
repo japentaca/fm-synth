@@ -1,4 +1,4 @@
-import { OPERATOR_COUNT, type Patch } from '@fm/core';
+import { ALGORITHMS, OPERATOR_COUNT, type Patch } from '@fm/core';
 import {
   advanceEnvelope,
   beginStealFade,
@@ -9,6 +9,7 @@ import {
   startEnvelope,
   type EnvelopeState
 } from './envelope';
+import { feedbackModulationIndex } from './feedback';
 import {
   noteToFrequency,
   operatorFrequency,
@@ -19,6 +20,7 @@ import { outputLevelToGain } from './level';
 import {
   advanceOperator,
   createOperatorState,
+  Q32_PER_RADIAN,
   resetOperatorPhase,
   setOperatorFrequency,
   type OperatorState
@@ -55,6 +57,19 @@ export interface Voice {
    * `pitchEnvelopeFactor` en vez de `scaledLevelToGain`.
    */
   readonly pitchEnvelope: EnvelopeState;
+  /**
+   * Últimas dos salidas de cada operador, indexadas por operador (RF-13). Sólo
+   * se leen y escriben en el índice del operador con realimentación de la
+   * topología vigente; el resto queda en el valor con que se reservaron o el
+   * de la última vez que ese operador sí tuvo realimentación. Un arreglo por
+   * operador, no un par de escalares, porque cambiar de algoritmo a mitad de
+   * nota mueve la realimentación a otro operador (RF-30: el patch es la única
+   * fuente, `renderVoiceInto` relee `patch.algorithm` cada bloque) y así el
+   * operador entrante arranca en silencio en vez de heredar el historial de
+   * uno ajeno.
+   */
+  readonly feedbackHistory1: Float32Array;
+  readonly feedbackHistory2: Float32Array;
 }
 
 export function createVoice(): Voice {
@@ -76,7 +91,9 @@ export function createVoice(): Voice {
     gains: new Float32Array(OPERATOR_COUNT),
     envelopes,
     baseFrequencies: new Float64Array(OPERATOR_COUNT),
-    pitchEnvelope: createEnvelopeState()
+    pitchEnvelope: createEnvelopeState(),
+    feedbackHistory1: new Float32Array(OPERATOR_COUNT),
+    feedbackHistory2: new Float32Array(OPERATOR_COUNT)
   };
 }
 
@@ -125,6 +142,12 @@ export function startVoice(
       resetOperatorPhase(operator);
     }
   }
+
+  // Una voz robada reutiliza sus arreglos (RNF-4): sin este reseteo, la nota
+  // nueva heredaría en su primera muestra el lazo de realimentación de la
+  // nota anterior.
+  voice.feedbackHistory1.fill(0);
+  voice.feedbackHistory2.fill(0);
 
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     startEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
@@ -199,6 +222,15 @@ function isVoiceFinished(voice: Voice): boolean {
  * en su propia historia. Con el patch por defecto sólo el operador 1 tiene
  * nivel, así que la salida es una sinusoide pura.
  *
+ * La única arista de la topología que sí está en vigor acá es la realimentación
+ * (RF-13): el operador de `ALGORITHMS[patch.algorithm - 1].feedbackOperator` se
+ * automodula con el promedio de sus dos últimas salidas —no la última—, con
+ * retardo de una muestra porque el promedio se calcula antes de generar la
+ * muestra que después pasa a formar parte de él. Es una arista aparte del resto
+ * del enrutamiento porque nunca cierra un ciclo dentro del mismo bloque: el
+ * propio operador es su modulador con un retardo, no una dependencia que
+ * `computeEvaluationOrder` tenga que resolver.
+ *
  * El patch llega por parámetro y no se copia en la voz: las transiciones de
  * etapa leen los niveles y velocidades vigentes, sin una segunda representación
  * que pueda divergir (RF-30).
@@ -229,7 +261,13 @@ export function renderVoiceInto(
   start = 0,
   end = output.length
 ): void {
-  const { operators, gains, envelopes, baseFrequencies, pitchEnvelope } = voice;
+  const { operators, gains, envelopes, baseFrequencies, pitchEnvelope, feedbackHistory1, feedbackHistory2 } =
+    voice;
+
+  // El algoritmo no cambia muestra a muestra: se resuelve una sola vez por
+  // llamada, no dentro del bucle de audio.
+  const feedbackOperator = ALGORITHMS[patch.algorithm - 1].feedbackOperator;
+  const feedbackIndex = feedbackModulationIndex(patch.feedback);
 
   for (let i = start; i < end; i += 1) {
     let sample = 0;
@@ -242,7 +280,20 @@ export function renderVoiceInto(
       setOperatorFrequency(operators[op], baseFrequencies[op] * pitchRatio, sampleRate);
 
       const envelope = advanceEnvelope(envelopes[op], patch.operators[op].envelope, sampleRate);
-      sample += advanceOperator(operators[op]) * gains[op] * envelope;
+
+      let phaseOffset = 0;
+      if (op === feedbackOperator) {
+        const average = (feedbackHistory1[op] + feedbackHistory2[op]) * 0.5;
+        phaseOffset = average * feedbackIndex * Q32_PER_RADIAN;
+      }
+
+      const operatorSample = advanceOperator(operators[op], phaseOffset) * gains[op] * envelope;
+      sample += operatorSample;
+
+      if (op === feedbackOperator) {
+        feedbackHistory2[op] = feedbackHistory1[op];
+        feedbackHistory1[op] = operatorSample;
+      }
 
       if (voice.stealing && !isStealFadeFinished(envelopes[op])) stealFadeDone = false;
     }
