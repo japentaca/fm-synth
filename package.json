@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
     "check:isolation": "node scripts/check-isolation.ts",
-    "check": "npm run typecheck && npm run check:isolation && npm run test"
+    "check": "npm run typecheck && npm run check:isolation && npm run test",
+    "bench:update": "vitest run --config vitest.bench.config.ts"
   },
   "engines": {
     "node": ">=22.18"

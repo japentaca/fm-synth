@@ -1,0 +1,23 @@
+{
+  "description": "Línea base de coste de audio del motor, por voz y por bloque (RNF-5). Se regenera con `npm run bench:update` tras un cambio deliberado de rendimiento; no se edita a mano.",
+  "blockSize": 128,
+  "sampleRate": 48000,
+  "polyphony": 16,
+  "nsPerVoicePerBlock": 79487.19609375,
+  "allowedRegressionRatio": 1,
+  "reference": {
+    "measuredAt": "2026-08-08T06:33:34.300Z",
+    "machine": {
+      "platform": "win32",
+      "arch": "x64",
+      "cpuModel": "Intel(R) Core(TM) Ultra 5 115U",
+      "cpuCount": 10,
+      "nodeVersion": "v24.11.1"
+    },
+    "polyphony": 16,
+    "operatorsPerVoice": 6,
+    "realTimeNsPerBlock": 2666666.6666666665,
+    "measuredNsPerBlock": 1271795.1375,
+    "cpuFraction": 0.4769231765625
+  }
+}
