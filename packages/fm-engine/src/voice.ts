@@ -70,6 +70,16 @@ export interface Voice {
    */
   readonly feedbackHistory1: Float32Array;
   readonly feedbackHistory2: Float32Array;
+  /**
+   * Operador con realimentación en el bloque anterior, o -1 si todavía no se
+   * renderizó ninguno. `renderVoiceInto` lo compara contra el de la topología
+   * vigente: si un cambio de patch (`setPatch`, que reafina la voz sin pasar
+   * por `startVoice`) mueve la realimentación a otro operador, el que la
+   * recibe arranca en silencio en vez de heredar un historial que dejó de
+   * actualizarse cuando perdió el lazo — incluso si es el mismo operador que
+   * ya lo tuvo antes en la misma nota.
+   */
+  lastFeedbackOperator: number;
 }
 
 export function createVoice(): Voice {
@@ -93,7 +103,8 @@ export function createVoice(): Voice {
     baseFrequencies: new Float64Array(OPERATOR_COUNT),
     pitchEnvelope: createEnvelopeState(),
     feedbackHistory1: new Float32Array(OPERATOR_COUNT),
-    feedbackHistory2: new Float32Array(OPERATOR_COUNT)
+    feedbackHistory2: new Float32Array(OPERATOR_COUNT),
+    lastFeedbackOperator: -1
   };
 }
 
@@ -148,6 +159,7 @@ export function startVoice(
   // nota anterior.
   voice.feedbackHistory1.fill(0);
   voice.feedbackHistory2.fill(0);
+  voice.lastFeedbackOperator = -1;
 
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     startEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
@@ -268,6 +280,18 @@ export function renderVoiceInto(
   // llamada, no dentro del bucle de audio.
   const feedbackOperator = ALGORITHMS[patch.algorithm - 1].feedbackOperator;
   const feedbackIndex = feedbackModulationIndex(patch.feedback);
+
+  // `setPatch` puede mover la realimentación a otro operador a mitad de nota
+  // sin pasar por `startVoice`. Si el operador con el lazo cambió desde el
+  // bloque anterior, su historial arranca en silencio: sin este reseteo,
+  // volver a un operador que ya tuvo el lazo antes en la misma nota
+  // realimentaría un par de muestras congelado desde la última vez que lo
+  // tuvo, sin relación con su salida actual.
+  if (feedbackOperator !== voice.lastFeedbackOperator) {
+    feedbackHistory1[feedbackOperator] = 0;
+    feedbackHistory2[feedbackOperator] = 0;
+    voice.lastFeedbackOperator = feedbackOperator;
+  }
 
   for (let i = start; i < end; i += 1) {
     let sample = 0;

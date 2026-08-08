@@ -17,6 +17,7 @@ import {
 } from '../src/index';
 import { peakAmplitude } from './helpers/measure';
 import { magnitudeAt } from './helpers/spectrum';
+import { createVoice, renderVoiceInto, startVoice } from '../src/voice';
 
 const SAMPLE_RATE = 48_000;
 const NOTE = 69; // A4
@@ -130,6 +131,58 @@ describe('el lazo de realimentación reproduce el promedio de las dos últimas s
     // desplazamiento de realimentación también es 0: la primera muestra es la
     // del seno en fase 0, sin importar la profundidad configurada.
     expect(output[0]).toBeCloseTo(0, 5);
+  });
+
+  it('un cambio de algoritmo a mitad de nota que devuelve la realimentación al mismo operador no arrastra el historial congelado de cuando la perdió', () => {
+    // setPatch reafina la voz sin pasar por startVoice (RF-30: no hay una
+    // segunda representación que resetear por separado), así que un cambio de
+    // algoritmo a mitad de nota es el único punto en que el operador con
+    // realimentación puede cambiar sin que nadie limpie su historial.
+    const algorithmA = ALGORITHMS[0]; // algoritmo 1: realimentación en el operador 5
+    const algorithmB = ALGORITHMS[3]; // algoritmo 4: realimentación en el operador 3
+
+    const patchA = createDefaultPatch();
+    patchA.algorithm = 1;
+    patchA.feedback = 7;
+    for (const operator of patchA.operators) operator.outputLevel = 0;
+    patchA.operators[algorithmA.feedbackOperator].outputLevel = 99;
+
+    const patchB = createDefaultPatch();
+    patchB.algorithm = 4;
+    patchB.feedback = 7;
+    for (const operator of patchB.operators) operator.outputLevel = 0;
+    // El operador 5 sigue sonando bajo B, pero B realimenta el operador 3:
+    // el 5 no se automodula mientras B está vigente.
+    patchB.operators[algorithmA.feedbackOperator].outputLevel = 99;
+
+    const voice = createVoice();
+    startVoice(voice, patchA, NOTE, SAMPLE_RATE, 1);
+
+    const scratch = new Float32Array(1);
+    for (let i = 0; i < 200; i += 1) {
+      renderVoiceInto(voice, patchA, SAMPLE_RATE, scratch);
+    }
+
+    // Se acumuló historial no trivial en el operador 5 mientras tuvo el lazo.
+    expect(voice.feedbackHistory1[algorithmA.feedbackOperator]).not.toBe(0);
+
+    for (let i = 0; i < 200; i += 1) {
+      renderVoiceInto(voice, patchB, SAMPLE_RATE, scratch);
+    }
+
+    // Bajo el algoritmo 4 el operador 5 perdió el lazo: nadie vuelve a tocar
+    // su historial, así que sigue congelado en lo que tenía, no en cero.
+    expect(voice.lastFeedbackOperator).toBe(algorithmB.feedbackOperator);
+    expect(voice.feedbackHistory1[algorithmA.feedbackOperator]).not.toBe(0);
+
+    renderVoiceInto(voice, patchA, SAMPLE_RATE, scratch);
+
+    // Al volver al algoritmo 1 el operador 5 recupera el lazo: su historial se
+    // resetea antes de usarse, así que tras una sola muestra el "hace dos
+    // muestras" del par ya es 0 en vez del valor congelado de 200 muestras
+    // atrás.
+    expect(voice.lastFeedbackOperator).toBe(algorithmA.feedbackOperator);
+    expect(voice.feedbackHistory2[algorithmA.feedbackOperator]).toBe(0);
   });
 });
 
