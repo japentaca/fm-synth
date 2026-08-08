@@ -1,4 +1,12 @@
 import { createDefaultPatch, type Patch } from '@fm/core';
+import {
+  createVoice,
+  renderVoiceInto,
+  startVoice,
+  stopVoice,
+  tuneVoice,
+  type Voice
+} from './voice';
 
 /** Cuanto de render de Web Audio: el motor procesa en bloques de este tamaño. */
 export const DEFAULT_BLOCK_SIZE = 128;
@@ -57,9 +65,6 @@ function requirePositiveInteger(value: number, name: string): number {
  * Construye el motor. Todo lo que el camino de audio toca se reserva acá: una
  * vez construido, `process` no asigna memoria ni depende del recolector de
  * basura (RNF-4).
- *
- * Por ahora la superficie está completa y el DSP vacío —`process` entrega
- * silencio—; las historias siguientes lo llenan operador por operador.
  */
 export function createEngine(options: EngineOptions): Engine {
   const { sampleRate } = options;
@@ -72,7 +77,14 @@ export function createEngine(options: EngineOptions): Engine {
 
   const metrics: EngineMetrics = { activeVoices: 0, blocksProcessed: 0 };
 
+  // Todas las voces existen desde la construcción; note-on sólo las enciende.
+  const voices: Voice[] = [];
+  for (let i = 0; i < polyphony; i += 1) {
+    voices.push(createVoice());
+  }
+
   let patch: Patch = createDefaultPatch();
+  let noteCounter = 0;
 
   return {
     sampleRate,
@@ -81,14 +93,37 @@ export function createEngine(options: EngineOptions): Engine {
 
     setPatch(next: Patch): void {
       patch = next;
+
+      // Un cambio de patch reafina lo que ya está sonando: la voz no conserva
+      // una copia del patch con la que pueda divergir (RF-30).
+      for (const voice of voices) {
+        if (voice.active) {
+          tuneVoice(voice, patch, sampleRate);
+        }
+      }
     },
 
-    noteOn(_note: number, _velocity: number, _frameOffset = 0): void {
-      // Historia 11: cola de eventos preasignada y asignación de voces.
+    noteOn(note: number, _velocity: number, _frameOffset = 0): void {
+      // La velocidad entra con la sensibilidad a la pulsación (RF-16), y el
+      // offset de muestra con la cola de eventos (RF-22): sus historias.
+      for (const voice of voices) {
+        if (voice.active) continue;
+
+        noteCounter += 1;
+        startVoice(voice, patch, note, sampleRate, noteCounter);
+        return;
+      }
+
+      // Sin voces libres no suena. El robo de la voz más antigua (RF-21) llega
+      // con la polifonía.
     },
 
-    noteOff(_note: number, _frameOffset = 0): void {
-      // Historia 11.
+    noteOff(note: number, _frameOffset = 0): void {
+      for (const voice of voices) {
+        if (voice.active && voice.note === note) {
+          stopVoice(voice);
+        }
+      }
     },
 
     process(output: Float32Array): void {
@@ -98,14 +133,18 @@ export function createEngine(options: EngineOptions): Engine {
         );
       }
 
-      // El motor entrega silencio hasta que exista el operador. Escribe el
-      // bloque entero igual: el anfitrión nunca recibe un buffer sin tocar.
       output.fill(0);
 
-      metrics.activeVoices = 0;
-      metrics.blocksProcessed += 1;
+      let active = 0;
+      for (const voice of voices) {
+        if (!voice.active) continue;
 
-      void patch;
+        active += 1;
+        renderVoiceInto(voice, output);
+      }
+
+      metrics.activeVoices = active;
+      metrics.blocksProcessed += 1;
     },
 
     metrics(): EngineMetrics {

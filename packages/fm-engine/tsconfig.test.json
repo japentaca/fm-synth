@@ -6,5 +6,7 @@
     // tsconfig.json, que no los tiene.
     "types": ["node"]
   },
-  "include": ["test/**/*.test.ts"]
+  "include": ["test/**/*.ts"],
+  // El fixture del control negativo debe fallar el typecheck; no se compila acá.
+  "exclude": ["test/fixtures/**"]
 }
