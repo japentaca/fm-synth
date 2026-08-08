@@ -32,3 +32,5 @@ export {
   SYSEX_MANUFACTURER_ID,
   SYSEX_VOICE_BYTES
 } from './sysex';
+
+export { validatePatch, type ValidationResult } from './validate';

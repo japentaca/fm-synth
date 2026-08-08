@@ -9,7 +9,8 @@ export default defineConfig({
     // motor se verifica tal cual se escribe.
     alias: {
       '@fm/core': resolveFromRoot('./packages/fm-core/src/index.ts'),
-      '@fm/engine': resolveFromRoot('./packages/fm-engine/src/index.ts')
+      '@fm/engine': resolveFromRoot('./packages/fm-engine/src/index.ts'),
+      $lib: resolveFromRoot('./apps/web/src/lib')
     }
   },
   test: {

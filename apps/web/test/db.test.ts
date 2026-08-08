@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
-import { createPreset, openDatabase } from '../src/lib/server/db';
+import { createPreset, deletePreset, getPreset, listPresets, openDatabase, updatePreset } from '../src/lib/server/db';
 
 let dir: string;
 let dbPath: string;
@@ -143,5 +143,78 @@ describe('openDatabase path handling', () => {
     const nested = openDatabase(nestedPath);
     nested.close();
     expect(existsSync(nestedPath)).toBe(true);
+  });
+});
+
+describe('getPreset', () => {
+  it('devuelve el preset por id', () => {
+    const created = createPreset(db, { name: 'Rhodes', algorithm: 5, data: '{}' });
+    expect(getPreset(db, created.id)).toEqual(created);
+  });
+
+  it('devuelve undefined si el id no existe', () => {
+    expect(getPreset(db, randomUUID())).toBeUndefined();
+  });
+});
+
+describe('listPresets', () => {
+  it('lista todos los presets, más reciente primero', async () => {
+    const first = createPreset(db, { name: 'First', algorithm: 1, data: '{}' });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const second = createPreset(db, { name: 'Second', algorithm: 1, data: '{}' });
+
+    const listed = listPresets(db);
+    expect(listed.map((p) => p.id)).toEqual([second.id, first.id]);
+  });
+
+  it('filtra por algoritmo cuando se lo pide', () => {
+    createPreset(db, { name: 'Alg1', algorithm: 1, data: '{}' });
+    const alg7 = createPreset(db, { name: 'Alg7', algorithm: 7, data: '{}' });
+
+    const listed = listPresets(db, 7);
+    expect(listed.map((p) => p.id)).toEqual([alg7.id]);
+  });
+});
+
+describe('updatePreset', () => {
+  it('actualiza los campos y refresca updated_at, preservando created_at', async () => {
+    const created = createPreset(db, { name: 'Old Name', algorithm: 1, data: '{}' });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+
+    const updated = updatePreset(db, created.id, {
+      name: 'New Name',
+      algorithm: 3,
+      data: '{"x":1}',
+      tags: 'nuevo'
+    });
+
+    expect(updated).toBeDefined();
+    expect(updated?.name).toBe('New Name');
+    expect(updated?.algorithm).toBe(3);
+    expect(updated?.data).toBe('{"x":1}');
+    expect(updated?.tags).toBe('nuevo');
+    expect(updated?.created_at).toBe(created.created_at);
+    expect(updated?.updated_at).toBeGreaterThan(created.updated_at);
+  });
+
+  it('devuelve undefined si el id no existe', () => {
+    const result = updatePreset(db, randomUUID(), {
+      name: 'Nadie',
+      algorithm: 1,
+      data: '{}'
+    });
+    expect(result).toBeUndefined();
+  });
+});
+
+describe('deletePreset', () => {
+  it('elimina el preset y devuelve true', () => {
+    const created = createPreset(db, { name: 'Gone', algorithm: 1, data: '{}' });
+    expect(deletePreset(db, created.id)).toBe(true);
+    expect(getPreset(db, created.id)).toBeUndefined();
+  });
+
+  it('devuelve false si el id no existe', () => {
+    expect(deletePreset(db, randomUUID())).toBe(false);
   });
 });
