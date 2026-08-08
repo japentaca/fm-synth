@@ -84,7 +84,11 @@ describe('oscillatorSync', () => {
 
     engine.noteOn(69, 100);
     const first = renderBlocks(engine, 512);
+
+    // La segunda nota espera a que termine la liberación de la primera: con la
+    // envolvente conectada, el note-off ya no apaga la voz de inmediato.
     engine.noteOff(69);
+    renderBlocks(engine, 512);
 
     engine.noteOn(69, 100);
     const second = renderBlocks(engine, 512);
@@ -138,18 +142,24 @@ describe('nivel de salida', () => {
 });
 
 describe('voces', () => {
-  it('el note-off apaga la voz y el motor deja de contarla', () => {
+  it('el note-off libera la voz, que se apaga al terminar la envolvente', () => {
     const engine = createEngine({ sampleRate: SAMPLE_RATE });
     engine.noteOn(69, 100);
     renderBlocks(engine, 128);
 
     expect(engine.metrics().activeVoices).toBe(1);
 
+    // La voz sigue contando mientras dura la cola de liberación (RF-7).
     engine.noteOff(69);
-    const silence = renderBlocks(engine, 128);
+    const release = renderBlocks(engine, 128);
+
+    expect(engine.metrics().activeVoices).toBe(1);
+    expect(peakAmplitude(release)).toBeGreaterThan(0);
+
+    const silence = renderBlocks(engine, 512);
 
     expect(engine.metrics().activeVoices).toBe(0);
-    expect(peakAmplitude(silence)).toBe(0);
+    expect(peakAmplitude(silence.subarray(silence.length - 128))).toBe(0);
   });
 
   it('un cambio de patch reafina lo que ya está sonando', () => {

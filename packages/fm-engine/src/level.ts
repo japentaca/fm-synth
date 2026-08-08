@@ -34,13 +34,19 @@ export function scaleOutputLevel(level: number): number {
 }
 
 /**
- * Ganancia lineal del operador. El nivel máximo es ganancia 1 y el nivel 0 es
- * silencio exacto: un operador apagado no aporta un residuo inaudible pero
- * distinto de cero.
+ * Ganancia lineal de un nivel ya en la escala interna. Admite valores
+ * continuos: la envolvente se mueve entre pasos, no de paso en paso (AD-12).
+ *
+ * El nivel máximo es ganancia 1 y el nivel 0 es silencio exacto: un operador
+ * apagado no aporta un residuo inaudible pero distinto de cero.
  */
-export function outputLevelToGain(level: number): number {
-  const scaled = scaleOutputLevel(level);
+export function scaledLevelToGain(scaled: number): number {
   if (scaled <= 0) return 0;
 
   return 10 ** (((scaled - MAX_SCALED_LEVEL) * DB_PER_STEP) / 20);
+}
+
+/** Ganancia lineal del nivel de salida 0–99 del operador (RF-5). */
+export function outputLevelToGain(level: number): number {
+  return scaledLevelToGain(scaleOutputLevel(level));
 }

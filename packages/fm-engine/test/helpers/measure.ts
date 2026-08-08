@@ -46,3 +46,38 @@ export function peakAmplitude(buffer: Float32Array): number {
   }
   return peak;
 }
+
+/**
+ * Mayor diferencia entre dos muestras consecutivas. Es la medida de
+ * discontinuidad de §7.4: un salto de envolvente aparece acá como un pico muy
+ * por encima de lo que la propia oscilación puede producir.
+ */
+export function maxSampleJump(buffer: Float32Array): number {
+  let jump = 0;
+  for (let i = 1; i < buffer.length; i += 1) {
+    jump = Math.max(jump, Math.abs(buffer[i] - buffer[i - 1]));
+  }
+  return jump;
+}
+
+/** Primera muestra cuya amplitud alcanza el umbral, o -1 si no lo alcanza. */
+export function framesUntilAmplitude(buffer: Float32Array, threshold: number): number {
+  for (let i = 0; i < buffer.length; i += 1) {
+    if (Math.abs(buffer[i]) >= threshold) return i;
+  }
+  return -1;
+}
+
+/** Une varios buffers en uno, para medir continuidad a través de un note-off. */
+export function concatBuffers(...buffers: Float32Array[]): Float32Array {
+  const total = buffers.reduce((sum, buffer) => sum + buffer.length, 0);
+  const joined = new Float32Array(total);
+
+  let offset = 0;
+  for (const buffer of buffers) {
+    joined.set(buffer, offset);
+    offset += buffer.length;
+  }
+
+  return joined;
+}

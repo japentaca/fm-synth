@@ -1,4 +1,12 @@
 import { OPERATOR_COUNT, type Patch } from '@fm/core';
+import {
+  advanceEnvelope,
+  createEnvelopeState,
+  isEnvelopeFinished,
+  releaseEnvelope,
+  startEnvelope,
+  type EnvelopeState
+} from './envelope';
 import { noteToFrequency, operatorFrequency } from './frequency';
 import { outputLevelToGain } from './level';
 import {
@@ -20,12 +28,16 @@ export interface Voice {
   readonly operators: OperatorState[];
   /** Ganancia por operador, recalculada al afinar la voz. */
   readonly gains: Float32Array;
+  /** Envolvente por operador (RF-6). Se reserva con la voz, nunca en el render. */
+  readonly envelopes: EnvelopeState[];
 }
 
 export function createVoice(): Voice {
   const operators: OperatorState[] = [];
+  const envelopes: EnvelopeState[] = [];
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     operators.push(createOperatorState());
+    envelopes.push(createEnvelopeState());
   }
 
   return {
@@ -33,7 +45,8 @@ export function createVoice(): Voice {
     active: false,
     startedAt: 0,
     operators,
-    gains: new Float32Array(OPERATOR_COUNT)
+    gains: new Float32Array(OPERATOR_COUNT),
+    envelopes
   };
 }
 
@@ -82,13 +95,42 @@ export function startVoice(
     }
   }
 
+  for (let i = 0; i < OPERATOR_COUNT; i += 1) {
+    startEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
+  }
+
   tuneVoice(voice, patch, sampleRate);
 }
 
-export function stopVoice(voice: Voice): void {
-  // Corte inmediato. La liberación por envolvente —y con ella la ausencia de
-  // clicks (RF-9, RF-24)— llega con la historia 3.
-  voice.active = false;
+/**
+ * Suelta la nota: las envolventes pasan a la etapa de liberación desde el nivel
+ * en que estén (RF-7). La voz sigue sonando hasta que la cola termina, y se
+ * apaga sola en `renderVoiceInto`. Cortarla acá produciría el click que RF-9
+ * prohíbe.
+ */
+export function releaseVoice(voice: Voice, patch: Patch, sampleRate: number): void {
+  for (let i = 0; i < OPERATOR_COUNT; i += 1) {
+    releaseEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
+  }
+}
+
+/**
+ * Una voz termina cuando ninguno de sus operadores puede volver a aportar
+ * señal: todas las envolventes agotaron la etapa de liberación y cada operador
+ * está mudo o llegó a silencio.
+ *
+ * Un patch con nivel 4 distinto de cero mantiene la voz sonando tras soltar la
+ * tecla; es el comportamiento del instrumento de referencia (RF-8), y quien lo
+ * acota es el robo de voces (RF-21), no la envolvente.
+ */
+function isVoiceFinished(voice: Voice): boolean {
+  for (let op = 0; op < OPERATOR_COUNT; op += 1) {
+    const envelope = voice.envelopes[op];
+    if (!isEnvelopeFinished(envelope)) return false;
+    if (voice.gains[op] !== 0 && envelope.level > 0) return false;
+  }
+
+  return true;
 }
 
 /**
@@ -99,20 +141,34 @@ export function stopVoice(voice: Voice): void {
  * en su propia historia. Con el patch por defecto sólo el operador 1 tiene
  * nivel, así que la salida es una sinusoide pura.
  *
- * Todos los operadores avanzan su fase, tengan ganancia o no: si una fase se
- * congelara mientras el operador está mudo, al subirle el nivel entraría desde
- * una fase vieja y produciría un salto.
+ * El patch llega por parámetro y no se copia en la voz: las transiciones de
+ * etapa leen los niveles y velocidades vigentes, sin una segunda representación
+ * que pueda divergir (RF-30).
+ *
+ * Todos los operadores avanzan fase y envolvente, tengan ganancia o no: si
+ * cualquiera de las dos se congelara mientras el operador está mudo, al subirle
+ * el nivel entraría desde un estado viejo y produciría un salto.
  */
-export function renderVoiceInto(voice: Voice, output: Float32Array): void {
-  const { operators, gains } = voice;
+export function renderVoiceInto(
+  voice: Voice,
+  patch: Patch,
+  sampleRate: number,
+  output: Float32Array
+): void {
+  const { operators, gains, envelopes } = voice;
 
   for (let i = 0; i < output.length; i += 1) {
     let sample = 0;
 
     for (let op = 0; op < OPERATOR_COUNT; op += 1) {
-      sample += advanceOperator(operators[op]) * gains[op];
+      const envelope = advanceEnvelope(envelopes[op], patch.operators[op].envelope, sampleRate);
+      sample += advanceOperator(operators[op]) * gains[op] * envelope;
     }
 
     output[i] += sample;
+  }
+
+  if (isVoiceFinished(voice)) {
+    voice.active = false;
   }
 }

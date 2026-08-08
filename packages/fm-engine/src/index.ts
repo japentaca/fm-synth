@@ -9,6 +9,19 @@ export {
 export { renderBlocks } from './harness';
 
 export {
+  advanceEnvelope,
+  createEnvelopeState,
+  ENVELOPE_STAGES,
+  isEnvelopeFinished,
+  MAX_RATE,
+  rateStepsPerSecond,
+  releaseEnvelope,
+  RELEASE_STAGE,
+  startEnvelope,
+  SUSTAIN_STAGE,
+  type EnvelopeState
+} from './envelope';
+export {
   A4_FREQUENCY,
   A4_MIDI_NOTE,
   CENTS_PER_OCTAVE,
@@ -26,6 +39,7 @@ export {
   MAX_OUTPUT_LEVEL,
   MAX_SCALED_LEVEL,
   outputLevelToGain,
+  scaledLevelToGain,
   scaleOutputLevel
 } from './level';
 export {

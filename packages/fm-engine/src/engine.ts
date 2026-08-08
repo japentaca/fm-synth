@@ -1,9 +1,9 @@
 import { createDefaultPatch, type Patch } from '@fm/core';
 import {
   createVoice,
+  releaseVoice,
   renderVoiceInto,
   startVoice,
-  stopVoice,
   tuneVoice,
   type Voice
 } from './voice';
@@ -119,9 +119,11 @@ export function createEngine(options: EngineOptions): Engine {
     },
 
     noteOff(note: number, _frameOffset = 0): void {
+      // Soltar la nota no apaga la voz: la deja liberándose. Sigue contando
+      // como activa hasta que su envolvente termina (RF-7, RF-9).
       for (const voice of voices) {
         if (voice.active && voice.note === note) {
-          stopVoice(voice);
+          releaseVoice(voice, patch, sampleRate);
         }
       }
     },
@@ -139,8 +141,11 @@ export function createEngine(options: EngineOptions): Engine {
       for (const voice of voices) {
         if (!voice.active) continue;
 
-        active += 1;
-        renderVoiceInto(voice, output);
+        renderVoiceInto(voice, patch, sampleRate, output);
+
+        // Se cuenta después de renderizar: una voz que agotó su liberación en
+        // este bloque ya no está activa al terminarlo.
+        if (voice.active) active += 1;
       }
 
       metrics.activeVoices = active;
