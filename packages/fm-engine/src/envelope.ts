@@ -95,14 +95,22 @@ function beginStage(
   state.increment = rateStepsPerSecond(spec.rates[stage]) / sampleRate;
 }
 
-/** Arranca la envolvente desde el silencio: dos note-on dan la misma señal. */
+/**
+ * Arranca la envolvente desde `startLevel`, ya en la escala interna: dos
+ * note-on dan la misma señal. Por defecto es silencio (0), el reposo de una
+ * envolvente de amplitud (RF-6). La envolvente de tono (RF-10) pasa el nivel
+ * escalado de su centro en vez de 0 — mismo código, sin una segunda
+ * implementación, sólo el punto de partida cambia con el dominio: silencio
+ * para amplitud, centro para tono.
+ */
 export function startEnvelope(
   state: EnvelopeState,
   spec: EnvelopeSpec,
-  sampleRate: number
+  sampleRate: number,
+  startLevel = 0
 ): void {
-  state.level = 0;
-  state.gain = 0;
+  state.level = startLevel;
+  state.gain = scaledLevelToGain(startLevel);
   beginStage(state, spec, 0, sampleRate);
 }
 
@@ -125,13 +133,20 @@ export function isEnvelopeFinished(state: EnvelopeState): boolean {
 
 /**
  * Empieza el apagado rápido del robo de voz, desde el nivel corriente hacia
- * cero, sin tocarlo (el mismo principio que `releaseEnvelope`: recolocarlo es
- * la discontinuidad que RF-9 prohíbe, y acá es además la que el robo de voz no
- * puede producir).
+ * `target` (silencio, 0, por defecto), sin tocar el nivel corriente (el mismo
+ * principio que `releaseEnvelope`: recolocarlo es la discontinuidad que RF-9
+ * prohíbe, y acá es además la que el robo de voz no puede producir).
+ *
+ * El silencio es el reposo correcto para una envolvente de amplitud, pero no
+ * para la de tono (RF-10): 0 en su escala interna es una desviación de más de
+ * una octava, no el centro. Una voz robada sigue sonando mientras se apaga
+ * (RF-21), así que fundirla hacia 0 la desafinaría de forma audible durante
+ * ese tramo; pasarle el centro como `target` la deja donde ya estaba en vez
+ * de tirar de ella hacia un extremo que no pidió ningún patch.
  */
-export function beginStealFade(state: EnvelopeState, sampleRate: number): void {
+export function beginStealFade(state: EnvelopeState, sampleRate: number, target = 0): void {
   state.stage = STEAL_STAGE;
-  state.target = 0;
+  state.target = target;
   state.increment = rateStepsPerSecond(MAX_RATE) / sampleRate;
 }
 

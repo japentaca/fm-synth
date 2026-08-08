@@ -1,4 +1,5 @@
-import type { Operator } from '@fm/core';
+import { PITCH_ENVELOPE_CENTER, type Operator } from '@fm/core';
+import { MAX_SCALED_LEVEL, scaleOutputLevel } from './level';
 
 /**
  * De los parámetros del patch a la frecuencia de cada operador, y de ahí al
@@ -58,6 +59,46 @@ export function fixedFrequency(coarse: number, fine: number): number {
 /** Factor de afinación del detune, en cents por paso. */
 export function detuneFactor(detune: number): number {
   return 2 ** ((detune * DETUNE_CENTS_PER_STEP) / CENTS_PER_OCTAVE);
+}
+
+/**
+ * Nivel central de la envolvente de tono, ya en la escala interna (RF-10).
+ * Comparte la conversión con las envolventes de amplitud (AD-12) —es lo que
+ * permite reusar el código de la envolvente sin una segunda implementación—,
+ * pero esa escala no es simétrica alrededor del centro: la tabla de
+ * compresión de bajo nivel de `scaleOutputLevel` deja más recorrido interno
+ * entre el centro y 0 que entre el centro y 127. `pitchEnvelopeFactor` lo
+ * corrige normalizando cada lado por separado.
+ */
+export const PITCH_ENVELOPE_CENTER_SCALED = scaleOutputLevel(PITCH_ENVELOPE_CENTER);
+
+/**
+ * Desviación en cents de cada extremo de la envolvente de tono respecto del
+ * centro (RF-10): nivel 0 llega a `-PITCH_ENVELOPE_MAX_CENTS` y nivel 99 a
+ * `+PITCH_ENVELOPE_MAX_CENTS`, la misma magnitud a los dos lados aunque
+ * `scaleOutputLevel` no sea simétrica — "bipolar respecto del centro" pide
+ * los dos extremos a igual distancia, no que la escala interna que se reusa
+ * lo sea. El valor exacto se calibra contra el instrumento de referencia
+ * cuando haya mediciones, mismo espíritu que `DETUNE_CENTS_PER_STEP`; el
+ * orden de magnitud —alrededor de una octava— es el que fija el SPEC.
+ */
+export const PITCH_ENVELOPE_MAX_CENTS = CENTS_PER_OCTAVE;
+
+/**
+ * Factor de afinación de la envolvente de tono a partir del nivel corriente
+ * de su `EnvelopeState`, en la escala interna. En el centro el factor es 1:
+ * ninguna desviación (RF-10). Por encima del centro sube, por debajo baja —
+ * bipolar, sin caso especial, igual que RF-8 no distingue subida de bajada—,
+ * y a igual magnitud en los dos extremos: la distancia al centro se
+ * normaliza por el recorrido de su propio lado antes de convertirla a cents.
+ */
+export function pitchEnvelopeFactor(scaledLevel: number): number {
+  const distance = scaledLevel - PITCH_ENVELOPE_CENTER_SCALED;
+  const span =
+    distance < 0 ? PITCH_ENVELOPE_CENTER_SCALED : MAX_SCALED_LEVEL - PITCH_ENVELOPE_CENTER_SCALED;
+  const cents = span === 0 ? 0 : (distance / span) * PITCH_ENVELOPE_MAX_CENTS;
+
+  return 2 ** (cents / CENTS_PER_OCTAVE);
 }
 
 /** Frecuencia final de un operador para una nota ya transpuesta. */

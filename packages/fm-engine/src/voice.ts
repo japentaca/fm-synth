@@ -9,7 +9,12 @@ import {
   startEnvelope,
   type EnvelopeState
 } from './envelope';
-import { noteToFrequency, operatorFrequency } from './frequency';
+import {
+  noteToFrequency,
+  operatorFrequency,
+  pitchEnvelopeFactor,
+  PITCH_ENVELOPE_CENTER_SCALED
+} from './frequency';
 import { outputLevelToGain } from './level';
 import {
   advanceOperator,
@@ -35,6 +40,21 @@ export interface Voice {
   readonly gains: Float32Array;
   /** Envolvente por operador (RF-6). Se reserva con la voz, nunca en el render. */
   readonly envelopes: EnvelopeState[];
+  /**
+   * Frecuencia por operador antes de la envolvente de tono, en Hz. `tuneVoice`
+   * la recalcula desde el patch; el render la relee cada muestra y sólo la
+   * multiplica por el factor de la envolvente de tono (RF-10), sin recalcular
+   * ratio, fixed ni detune en el camino de audio.
+   */
+  readonly baseFrequencies: Float64Array;
+  /**
+   * Envolvente de tono, global a la voz y bipolar respecto del centro
+   * (RF-10). Es la misma máquina de estados que `envelopes` —mismo
+   * `createEnvelopeState`/`advanceEnvelope`, sin una segunda implementación—;
+   * sólo cambia cómo se interpreta `state.level` a la salida, en
+   * `pitchEnvelopeFactor` en vez de `scaledLevelToGain`.
+   */
+  readonly pitchEnvelope: EnvelopeState;
 }
 
 export function createVoice(): Voice {
@@ -54,7 +74,9 @@ export function createVoice(): Voice {
     pendingNote: { note: 0, startedAt: 0 },
     operators,
     gains: new Float32Array(OPERATOR_COUNT),
-    envelopes
+    envelopes,
+    baseFrequencies: new Float64Array(OPERATOR_COUNT),
+    pitchEnvelope: createEnvelopeState()
   };
 }
 
@@ -64,15 +86,14 @@ export function createVoice(): Voice {
  */
 export function tuneVoice(voice: Voice, patch: Patch, sampleRate: number): void {
   const noteFrequency = noteToFrequency(voice.note, patch.transpose);
+  const pitchRatio = pitchEnvelopeFactor(voice.pitchEnvelope.level);
 
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     const operator = patch.operators[i];
+    const baseFrequency = operatorFrequency(operator, noteFrequency);
+    voice.baseFrequencies[i] = baseFrequency;
 
-    setOperatorFrequency(
-      voice.operators[i],
-      operatorFrequency(operator, noteFrequency),
-      sampleRate
-    );
+    setOperatorFrequency(voice.operators[i], baseFrequency * pitchRatio, sampleRate);
     voice.gains[i] = operator.enabled ? outputLevelToGain(operator.outputLevel) : 0;
   }
 }
@@ -108,6 +129,7 @@ export function startVoice(
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     startEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
   }
+  startEnvelope(voice.pitchEnvelope, patch.pitchEnvelope, sampleRate, PITCH_ENVELOPE_CENTER_SCALED);
 
   tuneVoice(voice, patch, sampleRate);
 }
@@ -124,6 +146,7 @@ export function releaseVoice(voice: Voice, patch: Patch, sampleRate: number): vo
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     releaseEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
   }
+  releaseEnvelope(voice.pitchEnvelope, patch.pitchEnvelope, sampleRate);
 }
 
 /**
@@ -146,6 +169,7 @@ export function stealVoice(
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     beginStealFade(voice.envelopes[i], sampleRate);
   }
+  beginStealFade(voice.pitchEnvelope, sampleRate, PITCH_ENVELOPE_CENTER_SCALED);
 }
 
 /**
@@ -183,6 +207,11 @@ function isVoiceFinished(voice: Voice): boolean {
  * cualquiera de las dos se congelara mientras el operador está mudo, al subirle
  * el nivel entraría desde un estado viejo y produciría un salto.
  *
+ * La envolvente de tono avanza una sola vez por muestra, no por operador —es
+ * global a la voz (RF-10)— y su factor reafina los seis operadores antes de
+ * leerlos: así el barrido de una etapa lenta se oye continuo, no como un
+ * escalón por bloque.
+ *
  * Escribe sólo `[start, end)`: `process` parte el bloque en los offsets de la
  * cola de eventos para que los disparos caigan en la muestra exacta (RF-22),
  * no reparte el buffer entero por evento.
@@ -200,13 +229,18 @@ export function renderVoiceInto(
   start = 0,
   end = output.length
 ): void {
-  const { operators, gains, envelopes } = voice;
+  const { operators, gains, envelopes, baseFrequencies, pitchEnvelope } = voice;
 
   for (let i = start; i < end; i += 1) {
     let sample = 0;
     let stealFadeDone = voice.stealing;
 
+    advanceEnvelope(pitchEnvelope, patch.pitchEnvelope, sampleRate);
+    const pitchRatio = pitchEnvelopeFactor(pitchEnvelope.level);
+
     for (let op = 0; op < OPERATOR_COUNT; op += 1) {
+      setOperatorFrequency(operators[op], baseFrequencies[op] * pitchRatio, sampleRate);
+
       const envelope = advanceEnvelope(envelopes[op], patch.operators[op].envelope, sampleRate);
       sample += advanceOperator(operators[op]) * gains[op] * envelope;
 

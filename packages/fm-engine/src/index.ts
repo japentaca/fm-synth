@@ -32,6 +32,9 @@ export {
   MAX_TRANSPOSE,
   noteToFrequency,
   operatorFrequency,
+  pitchEnvelopeFactor,
+  PITCH_ENVELOPE_CENTER_SCALED,
+  PITCH_ENVELOPE_MAX_CENTS,
   ratioFor
 } from './frequency';
 export {
