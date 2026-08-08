@@ -8,6 +8,10 @@
  */
 export function magnitudeAt(buffer: Float64Array, sampleRate: number, frequency: number): number {
   const n = buffer.length;
+  if (n === 0) {
+    throw new RangeError('magnitudeAt necesita un buffer no vacío');
+  }
+
   let real = 0;
   let imag = 0;
 
