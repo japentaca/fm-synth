@@ -54,4 +54,10 @@ export {
   setOperatorFrequency,
   type OperatorState
 } from './operator';
+export {
+  envelopeRateScalingBonus,
+  keyLevelScalingSteps,
+  operatorGain,
+  velocityLevelSteps
+} from './scaling';
 export { createSineTable, readWavetable, SINE_TABLE, TABLE_BITS, TABLE_SIZE } from './wavetable';

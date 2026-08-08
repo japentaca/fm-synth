@@ -156,7 +156,7 @@ describe('el lazo de realimentación reproduce el promedio de las dos últimas s
     patchB.operators[algorithmA.feedbackOperator].outputLevel = 99;
 
     const voice = createVoice();
-    startVoice(voice, patchA, NOTE, SAMPLE_RATE, 1);
+    startVoice(voice, patchA, NOTE, 100, SAMPLE_RATE, 1);
 
     const scratch = new Float32Array(1);
     for (let i = 0; i < 200; i += 1) {
@@ -192,7 +192,7 @@ describe('el lazo de realimentación reproduce el promedio de las dos últimas s
     // `renderVoiceInto`, no en un borde de bloque.
     const { patch } = soloFeedbackPatch(1, 7); // feedbackOperator = 5
     const voice = createVoice();
-    startVoice(voice, patch, NOTE, SAMPLE_RATE, 1);
+    startVoice(voice, patch, NOTE, 100, SAMPLE_RATE, 1);
 
     const block = new Float32Array(128);
     renderVoiceInto(voice, patch, SAMPLE_RATE, block);
@@ -200,7 +200,7 @@ describe('el lazo de realimentación reproduce el promedio de las dos últimas s
     // Historial no trivial antes de robar la voz.
     expect(voice.feedbackHistory1[5]).not.toBe(0);
 
-    stealVoice(voice, patch, SAMPLE_RATE, NOTE + 1, 2);
+    stealVoice(voice, patch, SAMPLE_RATE, NOTE + 1, 100, 2);
 
     let blocksRendered = 0;
     while (voice.stealing && blocksRendered < 10) {
@@ -327,10 +327,10 @@ describe('la profundidad de realimentación no depende de cuántos otros operado
     for (const operator of crowded.operators) operator.outputLevel = 99;
 
     const soloVoice = createVoice();
-    startVoice(soloVoice, solo, NOTE, SAMPLE_RATE, 1);
+    startVoice(soloVoice, solo, NOTE, 100, SAMPLE_RATE, 1);
 
     const crowdedVoice = createVoice();
-    startVoice(crowdedVoice, crowded, NOTE, SAMPLE_RATE, 1);
+    startVoice(crowdedVoice, crowded, NOTE, 100, SAMPLE_RATE, 1);
 
     const scratch = new Float32Array(1);
     for (let i = 0; i < 200; i += 1) {

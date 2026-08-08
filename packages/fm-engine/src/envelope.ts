@@ -1,5 +1,6 @@
 import type { EnvelopeSpec } from '@fm/core';
 import { MAX_SCALED_LEVEL, scaledLevelToGain, scaleOutputLevel } from './level';
+import { envelopeRateScalingBonus } from './scaling';
 
 /**
  * Envolvente de 4 etapas rate/level, una por operador (RF-6).
@@ -88,11 +89,12 @@ function beginStage(
   state: EnvelopeState,
   spec: EnvelopeSpec,
   stage: number,
-  sampleRate: number
+  sampleRate: number,
+  rateBonus: number
 ): void {
   state.stage = stage;
   state.target = scaleOutputLevel(spec.levels[stage]);
-  state.increment = rateStepsPerSecond(spec.rates[stage]) / sampleRate;
+  state.increment = rateStepsPerSecond(spec.rates[stage] + rateBonus) / sampleRate;
 }
 
 /**
@@ -107,11 +109,13 @@ export function startEnvelope(
   state: EnvelopeState,
   spec: EnvelopeSpec,
   sampleRate: number,
-  startLevel = 0
+  startLevel = 0,
+  rateScaling = 0,
+  note = 0
 ): void {
   state.level = startLevel;
   state.gain = scaledLevelToGain(startLevel);
-  beginStage(state, spec, 0, sampleRate);
+  beginStage(state, spec, 0, sampleRate, envelopeRateScalingBonus(rateScaling, note));
 }
 
 /**
@@ -121,9 +125,11 @@ export function startEnvelope(
 export function releaseEnvelope(
   state: EnvelopeState,
   spec: EnvelopeSpec,
-  sampleRate: number
+  sampleRate: number,
+  rateScaling = 0,
+  note = 0
 ): void {
-  beginStage(state, spec, RELEASE_STAGE, sampleRate);
+  beginStage(state, spec, RELEASE_STAGE, sampleRate, envelopeRateScalingBonus(rateScaling, note));
 }
 
 /** La envolvente llegó al objetivo de la etapa de liberación. */
@@ -166,7 +172,9 @@ export function isStealFadeFinished(state: EnvelopeState): boolean {
 export function advanceEnvelope(
   state: EnvelopeState,
   spec: EnvelopeSpec,
-  sampleRate: number
+  sampleRate: number,
+  rateScaling = 0,
+  note = 0
 ): number {
   const distance = state.target - state.level;
 
@@ -182,7 +190,7 @@ export function advanceEnvelope(
   // La tercera sostiene hasta el note-off (RF-7) y la cuarta termina: en ambas,
   // quedarse en el objetivo es el comportamiento correcto.
   if (state.level === state.target && state.stage < SUSTAIN_STAGE) {
-    beginStage(state, spec, state.stage + 1, sampleRate);
+    beginStage(state, spec, state.stage + 1, sampleRate, envelopeRateScalingBonus(rateScaling, note));
   }
 
   return state.gain;

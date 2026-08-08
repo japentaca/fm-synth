@@ -147,13 +147,12 @@ export function createEngine(options: EngineOptions): Engine {
     }
   }
 
-  function triggerNoteOn(note: number, _velocity: number): void {
-    // La velocidad entra con la sensibilidad a la pulsación (RF-16): su historia.
+  function triggerNoteOn(note: number, velocity: number): void {
     for (const voice of voices) {
       if (voice.active) continue;
 
       noteCounter += 1;
-      startVoice(voice, patch, note, sampleRate, noteCounter);
+      startVoice(voice, patch, note, velocity, sampleRate, noteCounter);
       return;
     }
 
@@ -176,7 +175,7 @@ export function createEngine(options: EngineOptions): Engine {
     if (target === null) return;
 
     noteCounter += 1;
-    stealVoice(target, patch, sampleRate, note, noteCounter);
+    stealVoice(target, patch, sampleRate, note, velocity, noteCounter);
   }
 
   function triggerNoteOff(note: number): void {

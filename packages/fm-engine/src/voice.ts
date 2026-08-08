@@ -16,7 +16,7 @@ import {
   pitchEnvelopeFactor,
   PITCH_ENVELOPE_CENTER_SCALED
 } from './frequency';
-import { outputLevelToGain } from './level';
+import { operatorGain } from './scaling';
 import {
   advanceOperator,
   createOperatorState,
@@ -28,6 +28,8 @@ import {
 
 export interface Voice {
   note: number;
+  /** Velocidad de pulsación MIDI de la nota vigente (RF-16). Fija mientras la voz suena. */
+  velocity: number;
   active: boolean;
   /** Orden de disparo: lo que compara la política de robo de voces (RF-21). */
   startedAt: number;
@@ -36,7 +38,7 @@ export interface Voice {
   /** true mientras la voz se apaga rápido para robarse hacia `pendingNote` (RF-21). */
   stealing: boolean;
   /** Nota que arranca cuando termina el apagado del robo. Reservada con la voz, nunca creada en el render (RNF-4). */
-  readonly pendingNote: { note: number; startedAt: number };
+  readonly pendingNote: { note: number; velocity: number; startedAt: number };
   readonly operators: OperatorState[];
   /** Ganancia por operador, recalculada al afinar la voz. */
   readonly gains: Float32Array;
@@ -102,11 +104,12 @@ export function createVoice(): Voice {
 
   return {
     note: 0,
+    velocity: 0,
     active: false,
     startedAt: 0,
     releasing: false,
     stealing: false,
-    pendingNote: { note: 0, startedAt: 0 },
+    pendingNote: { note: 0, velocity: 0, startedAt: 0 },
     operators,
     gains: new Float32Array(OPERATOR_COUNT),
     headroom: 1,
@@ -172,7 +175,7 @@ export function tuneVoice(voice: Voice, patch: Patch, sampleRate: number): void 
 
     setOperatorFrequency(voice.operators[i], baseFrequency * pitchRatio, sampleRate);
 
-    const gain = operator.enabled ? outputLevelToGain(operator.outputLevel) : 0;
+    const gain = operator.enabled ? operatorGain(operator, voice.note, voice.velocity) : 0;
     voice.gains[i] = gain;
     if (gain > 0) activeOperators += 1;
   }
@@ -194,10 +197,12 @@ export function startVoice(
   voice: Voice,
   patch: Patch,
   note: number,
+  velocity: number,
   sampleRate: number,
   startedAt: number
 ): void {
   voice.note = note;
+  voice.velocity = velocity;
   voice.active = true;
   voice.startedAt = startedAt;
   voice.releasing = false;
@@ -217,7 +222,14 @@ export function startVoice(
   voice.lastFeedbackOperator = -1;
 
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
-    startEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
+    startEnvelope(
+      voice.envelopes[i],
+      patch.operators[i].envelope,
+      sampleRate,
+      0,
+      patch.operators[i].rateScaling,
+      note
+    );
   }
   startEnvelope(voice.pitchEnvelope, patch.pitchEnvelope, sampleRate, PITCH_ENVELOPE_CENTER_SCALED);
 
@@ -234,7 +246,13 @@ export function releaseVoice(voice: Voice, patch: Patch, sampleRate: number): vo
   voice.releasing = true;
 
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
-    releaseEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
+    releaseEnvelope(
+      voice.envelopes[i],
+      patch.operators[i].envelope,
+      sampleRate,
+      patch.operators[i].rateScaling,
+      voice.note
+    );
   }
   releaseEnvelope(voice.pitchEnvelope, patch.pitchEnvelope, sampleRate);
 }
@@ -250,10 +268,12 @@ export function stealVoice(
   patch: Patch,
   sampleRate: number,
   note: number,
+  velocity: number,
   startedAt: number
 ): void {
   voice.stealing = true;
   voice.pendingNote.note = note;
+  voice.pendingNote.velocity = velocity;
   voice.pendingNote.startedAt = startedAt;
 
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
@@ -358,7 +378,13 @@ export function renderVoiceInto(
     for (let op = 0; op < OPERATOR_COUNT; op += 1) {
       setOperatorFrequency(operators[op], baseFrequencies[op] * pitchRatio, sampleRate);
 
-      const envelope = advanceEnvelope(envelopes[op], patch.operators[op].envelope, sampleRate);
+      const envelope = advanceEnvelope(
+        envelopes[op],
+        patch.operators[op].envelope,
+        sampleRate,
+        patch.operators[op].rateScaling,
+        voice.note
+      );
 
       let phaseOffset = 0;
       if (op === feedbackOperator) {
@@ -392,7 +418,14 @@ export function renderVoiceInto(
       // más abajo: sin ella, la próxima llamada vería -1 contra el mismo
       // operador de siempre y borraría el historial recién reconstruido tras
       // el robo.
-      startVoice(voice, patch, voice.pendingNote.note, sampleRate, voice.pendingNote.startedAt);
+      startVoice(
+        voice,
+        patch,
+        voice.pendingNote.note,
+        voice.pendingNote.velocity,
+        sampleRate,
+        voice.pendingNote.startedAt
+      );
     }
   }
 
