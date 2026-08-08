@@ -34,3 +34,12 @@ export {
 } from './sysex';
 
 export { validatePatch, type ValidationResult } from './validate';
+
+export {
+  computeAlgorithmScene,
+  computeAllAlgorithmScenes,
+  renderAlgorithmSceneToSvg,
+  type AlgorithmScene,
+  type SceneEdge,
+  type SceneNode
+} from './layout';
