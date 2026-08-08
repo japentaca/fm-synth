@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@fm/core": "*",
-    "@fm/engine": "*"
+    "@fm/engine": "*",
+    "better-sqlite3": "^12.4.1"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^5.5.7",
     "@sveltejs/kit": "^2.70.2",
     "@sveltejs/vite-plugin-svelte": "^7.2.0",
+    "@types/better-sqlite3": "^7.6.13",
     "svelte": "^5.56.8",
     "svelte-check": "^4.7.5",
     "vite": "^8.2.1"
