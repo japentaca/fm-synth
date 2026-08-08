@@ -11,3 +11,4 @@ build/
 test-results/
 playwright-report/
 apps/web/static/fm-processor.js
+apps/web/static/fm-bessel-test-processor.js

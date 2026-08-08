@@ -1,7 +1,11 @@
 <script lang="ts">
   import { createDefaultPatch } from '@fm/core';
   import { onMount } from 'svelte';
+  import { base } from '$app/paths';
   import { createFmSynthNode, type FmSynthNode } from '$lib/audio/fm-node';
+  import { FM_BESSEL_TEST_PROCESSOR_NAME } from '$lib/audio/processor-name';
+
+  const BESSEL_WORKLET_URL = `${base}/fm-bessel-test-processor.js`;
 
   /**
    * Arnés de pruebas del worklet, sólo para el banco de pruebas de
@@ -116,10 +120,43 @@
     return toResult(sampleRate, buffer);
   }
 
+  /**
+   * Renderiza el escenario de dos operadores (portador + modulador) de la
+   * verificación de Bessel (RNF-1, §7.1) dentro de un `AudioWorkletProcessor`
+   * real, con `FmBesselTestProcessor` (`bessel-test-processor.ts`) — el
+   * worklet de sólo prueba de la historia de equivalencia del motor. No pasa
+   * por `FmSynthNode`/`fm-processor.ts`: ese es el motor de producción, con
+   * enrutamiento portador/modulador todavía sin implementar (RF-11); acá se
+   * ejercitan las primitivas de operador sueltas, las mismas que verifica
+   * `bessel-scenario.ts` en Node.
+   */
+  async function renderBesselScenario(
+    totalBlocks: number,
+    sampleRate: number,
+    carrierHz: number,
+    modulatorHz: number,
+    modulationIndex: number
+  ): Promise<RenderResult> {
+    const context = new OfflineAudioContext(1, totalBlocks * BLOCK_SIZE, sampleRate);
+    await context.audioWorklet.addModule(BESSEL_WORKLET_URL);
+
+    const node = new AudioWorkletNode(context, FM_BESSEL_TEST_PROCESSOR_NAME, {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      processorOptions: { carrierHz, modulatorHz, modulationIndex }
+    });
+    node.connect(context.destination);
+
+    const buffer = await context.startRendering();
+    return toResult(sampleRate, buffer);
+  }
+
   onMount(() => {
     (window as unknown as { __fmSynthHarness: unknown }).__fmSynthHarness = {
       renderParityBuffer,
-      renderLiveEditBuffer
+      renderLiveEditBuffer,
+      renderBesselScenario
     };
   });
 </script>
