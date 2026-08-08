@@ -301,3 +301,49 @@ describe('la salida del operador realimentado permanece acotada en las 32 topolo
     }
   );
 });
+
+describe('la profundidad de realimentación no depende de cuántos otros operadores están activos (RF-13, RNF-2)', () => {
+  it('el historial de realimentación del operador con el lazo es idéntico solo o junto a los otros cinco al máximo', () => {
+    // El headroom de RNF-2 (voice.ts, `tuneVoice`/`renderVoiceInto`) acota la
+    // SALIDA de la voz para que la suma de operadores no exceda la cota; no
+    // debe tocar lo que `feedbackHistory1/2` captura para la automodulación
+    // del operador con el lazo (RF-13), o la profundidad de realimentación
+    // percibida variaría con un parámetro —cuántos operadores ajenos están
+    // encendidos— que `patch.feedback` no controla.
+    const algorithm = ALGORITHMS[0]; // algoritmo 1: realimentación en el operador 5
+    const feedbackOp = algorithm.feedbackOperator;
+
+    const solo = createDefaultPatch();
+    solo.algorithm = 1;
+    solo.feedback = 7;
+    for (const operator of solo.operators) operator.outputLevel = 0;
+    solo.operators[feedbackOp].outputLevel = 99;
+
+    // Mismo operador con el lazo, mismo nivel, pero con los otros cinco
+    // también al máximo: activa el headroom (6 operadores activos).
+    const crowded = createDefaultPatch();
+    crowded.algorithm = 1;
+    crowded.feedback = 7;
+    for (const operator of crowded.operators) operator.outputLevel = 99;
+
+    const soloVoice = createVoice();
+    startVoice(soloVoice, solo, NOTE, SAMPLE_RATE, 1);
+
+    const crowdedVoice = createVoice();
+    startVoice(crowdedVoice, crowded, NOTE, SAMPLE_RATE, 1);
+
+    const scratch = new Float32Array(1);
+    for (let i = 0; i < 200; i += 1) {
+      renderVoiceInto(soloVoice, solo, SAMPLE_RATE, scratch);
+      renderVoiceInto(crowdedVoice, crowded, SAMPLE_RATE, scratch);
+    }
+
+    // El headroom de `crowdedVoice` es menor que 1 (6 operadores activos) y
+    // sin embargo su historial de realimentación coincide con el de la voz
+    // solista, cuyo headroom es 1: la automodulación no lo hereda.
+    expect(crowdedVoice.headroom).toBeLessThan(1);
+    expect(soloVoice.headroom).toBe(1);
+    expect(crowdedVoice.feedbackHistory1[feedbackOp]).toBeCloseTo(soloVoice.feedbackHistory1[feedbackOp], 5);
+    expect(crowdedVoice.feedbackHistory2[feedbackOp]).toBeCloseTo(soloVoice.feedbackHistory2[feedbackOp], 5);
+  });
+});

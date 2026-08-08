@@ -40,6 +40,16 @@ export interface Voice {
   readonly operators: OperatorState[];
   /** Ganancia por operador, recalculada al afinar la voz. */
   readonly gains: Float32Array;
+  /**
+   * Headroom de la voz completa (RNF-2), recalculado al afinar junto con
+   * `gains`. Se aplica una sola vez sobre la suma ya construida de los seis
+   * operadores, no dentro de `gains` — así el historial de realimentación
+   * (`feedbackHistory1/2`), que captura la salida de cada operador antes de
+   * sumarla, sigue dependiendo sólo de `patch.feedback` y del nivel del
+   * propio operador con el lazo, no de cuántos otros operadores están
+   * activos en el patch.
+   */
+  headroom: number;
   /** Envolvente por operador (RF-6). Se reserva con la voz, nunca en el render. */
   readonly envelopes: EnvelopeState[];
   /**
@@ -99,6 +109,7 @@ export function createVoice(): Voice {
     pendingNote: { note: 0, startedAt: 0 },
     operators,
     gains: new Float32Array(OPERATOR_COUNT),
+    headroom: 1,
     envelopes,
     baseFrequencies: new Float64Array(OPERATOR_COUNT),
     pitchEnvelope: createEnvelopeState(),
@@ -109,21 +120,65 @@ export function createVoice(): Voice {
 }
 
 /**
- * Recalcula incrementos de fase y ganancias desde el patch. La transposición es
- * de la voz entera y se aplica antes de la frecuencia de cada operador.
+ * Cota de excursión de la salida de una voz, en amplitud lineal (RNF-2, §7.2).
+ * Con la mezcla provisional —los operadores activos suman directo a la salida,
+ * sin el enrutamiento de portador/modulador de RF-11, todavía pendiente— cada
+ * operador aporta hasta 1.0 (ganancia unitaria por envolvente al máximo), así
+ * que más de cuatro operadores activos a la vez pueden sumar por encima de
+ * este límite si sus fases coinciden. Es la misma cota bajo la topología real
+ * de RF-11: el algoritmo 32 del DX7 son seis portadores sin moduladores, así
+ * que el caso que acota esto no desaparece cuando ese enrutamiento llegue.
+ */
+export const MAX_VOICE_EXCURSION = 4.0;
+
+/**
+ * Margen bajo `MAX_VOICE_EXCURSION` para absorber el redondeo de sumar varios
+ * operadores en coma flotante: el caso de peor fase dejaría la suma pegada al
+ * límite exacto, y ahí un error de última cifra podría cruzarlo.
+ */
+const HEADROOM_SAFETY_MARGIN = 0.999;
+
+/**
+ * Recalcula incrementos de fase, ganancias y headroom desde el patch. La
+ * transposición es de la voz entera y se aplica antes de la frecuencia de
+ * cada operador.
+ *
+ * El headroom de la voz completa (RNF-2) cubre que, con todos los operadores
+ * activos en fase, la suma de sus salidas podría superar la cota de excursión
+ * de `MAX_VOICE_EXCURSION`. No es un limitador (AD-15) — no lee la señal ni
+ * decide muestra a muestra — sino una ganancia fija, derivada sólo de cuántos
+ * operadores están activos en el patch, que se recalcula al afinar la voz
+ * igual que el resto de `gains`. `renderVoiceInto` la aplica una única vez
+ * sobre la suma ya construida, no operador por operador: horneada en cada
+ * `gains[i]` también atenuaría lo que `feedbackHistory1/2` captura para la
+ * automodulación del operador con realimentación (RF-13), acoplando su
+ * profundidad percibida a cuántos operadores ajenos están activos en el
+ * patch, algo que ningún requisito pide. Un patch con tres operadores activos
+ * o menos no recibe recorte: el peor caso (3.0) ya cabe bajo el límite
+ * incluso con el margen de seguridad. Con cuatro o más, el recorte empieza a
+ * aplicarse desde cuatro y no sólo desde cinco, porque `HEADROOM_SAFETY_MARGIN`
+ * deja el peor caso sin margen (4.0) pegado al límite exacto — justo el caso
+ * que el margen existe para no dejar pasar.
  */
 export function tuneVoice(voice: Voice, patch: Patch, sampleRate: number): void {
   const noteFrequency = noteToFrequency(voice.note, patch.transpose);
   const pitchRatio = pitchEnvelopeFactor(voice.pitchEnvelope.level);
 
+  let activeOperators = 0;
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     const operator = patch.operators[i];
     const baseFrequency = operatorFrequency(operator, noteFrequency);
     voice.baseFrequencies[i] = baseFrequency;
 
     setOperatorFrequency(voice.operators[i], baseFrequency * pitchRatio, sampleRate);
-    voice.gains[i] = operator.enabled ? outputLevelToGain(operator.outputLevel) : 0;
+
+    const gain = operator.enabled ? outputLevelToGain(operator.outputLevel) : 0;
+    voice.gains[i] = gain;
+    if (gain > 0) activeOperators += 1;
   }
+
+  voice.headroom =
+    activeOperators > 0 ? Math.min(1, (MAX_VOICE_EXCURSION * HEADROOM_SAFETY_MARGIN) / activeOperators) : 1;
 }
 
 /**
@@ -322,7 +377,11 @@ export function renderVoiceInto(
       if (voice.stealing && !isStealFadeFinished(envelopes[op])) stealFadeDone = false;
     }
 
-    output[i] += sample;
+    // El headroom se aplica una sola vez acá, sobre la suma ya construida
+    // (RNF-2): `feedbackHistory1/2` ya capturaron `operatorSample` sin él,
+    // así que la realimentación no lo hereda (ver el docstring de
+    // `tuneVoice`).
+    output[i] += sample * voice.headroom;
 
     if (voice.stealing && stealFadeDone) {
       // El robo dispara la nota pendiente a mitad de este mismo bucle:

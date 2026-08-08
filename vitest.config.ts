@@ -15,6 +15,12 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['packages/*/test/**/*.test.ts', 'scripts/**/*.test.ts', 'apps/*/test/**/*.test.ts']
+    include: ['packages/*/test/**/*.test.ts', 'scripts/**/*.test.ts', 'apps/*/test/**/*.test.ts'],
+    // RNF-4 pide verificar por perfil que el camino de audio no reserva
+    // memoria, no imponerlo por inspección de código: `--expose-gc` deja al
+    // test de asignación forzar una recolección antes de medir, en vez de
+    // adivinar cuándo corre el recolector automático.
+    pool: 'forks',
+    execArgv: ['--expose-gc']
   }
 });
