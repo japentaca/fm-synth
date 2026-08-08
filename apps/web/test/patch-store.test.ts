@@ -76,7 +76,7 @@ describe('createPatchStore', () => {
     const ok = store.load(next);
 
     expect(ok).toBe(true);
-    expect(store.current).toBe(next);
+    expect(store.current).toEqual(next);
   });
 
   it('load rechaza un patch que no satisface el esquema y no cambia nada', () => {
@@ -88,6 +88,57 @@ describe('createPatchStore', () => {
 
     expect(ok).toBe(false);
     expect(store.current).toBe(before);
+  });
+
+  it('createPatchStore con un initial que no satisface el esquema lanza (no hay current previo al que volver)', () => {
+    const invalid = { ...createDefaultPatch(), algorithm: 99 };
+
+    expect(() => createPatchStore(invalid as Patch)).toThrow();
+  });
+
+  it('load clona: mutar el objeto original después de cargarlo no afecta al store (RF-30)', () => {
+    const store = createPatchStore();
+    const next = createDefaultPatch();
+    store.load(next);
+
+    next.algorithm = 30;
+
+    expect(store.current.algorithm).not.toBe(30);
+  });
+
+  it('current está congelado: mutarlo directamente no cambia el estado del store', () => {
+    const store = createPatchStore();
+
+    expect(() => {
+      store.current.algorithm = 30;
+    }).toThrow();
+    expect(store.current.algorithm).toBe(1);
+
+    expect(() => {
+      store.current.operators[0].outputLevel = 5;
+    }).toThrow();
+  });
+
+  it('reentrada: un subscriber que edita durante la notificación no revierte su propio cambio en el sink', () => {
+    const store = createPatchStore();
+    const sink = fakeSink();
+    store.attach(sink);
+    sink.patches.length = 0;
+    sink.params.length = 0;
+
+    let reentered = false;
+    const unsubscribe = store.subscribe((patch) => {
+      if (!reentered && patch.operators[0].outputLevel === 10) {
+        reentered = true;
+        store.setParam('operators.0.outputLevel', 20);
+      }
+    });
+
+    store.setParam('operators.0.outputLevel', 10);
+    unsubscribe();
+
+    expect(store.current.operators[0].outputLevel).toBe(20);
+    expect(sink.params.at(-1)).toEqual({ path: 'operators.0.outputLevel', value: 20 });
   });
 
   it('attach manda el patch vigente completo al sink de inmediato', () => {
@@ -121,7 +172,7 @@ describe('createPatchStore', () => {
     store.load(next);
 
     expect(sink.patches).toHaveLength(2);
-    expect(sink.patches[1]).toBe(next);
+    expect(sink.patches[1]).toEqual(next);
   });
 
   it('un setParam rechazado no le manda nada al sink', () => {
