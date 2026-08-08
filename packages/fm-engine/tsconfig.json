@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Sin "dom" y sin tipos ambientales. Es la mitad de la comprobación de
+    // RNF-6: acá caen document, window y cualquier API del navegador. La otra
+    // mitad —los paquetes de Svelte, que sí resuelven por el hoisting del
+    // workspace— la cubre scripts/check-isolation.ts.
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Los tests sí corren en Node y arrancan el compilador: acá los tipos de
+    // Node son legítimos. El código del motor sigue compilándose bajo
+    // tsconfig.json, que no los tiene.
+    "types": ["node"]
+  },
+  "include": ["test/**/*.test.ts"]
+}

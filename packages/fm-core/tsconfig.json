@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Sin "dom" y sin tipos ambientales: cualquier referencia al navegador o a
+    // Node es un error de compilación, no una convención (RNF-6, AD-1).
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src", "test"]
+}
