@@ -1,0 +1,10 @@
+.env
+.claude/settings.local.json
+node_modules/
+dist/
+.svelte-kit/
+build/
+*.db
+*.db-wal
+*.db-shm
+.apts/agent-resilience-log.jsonl

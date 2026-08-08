@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "apts": {
+      "type": "remote",
+      "url": "https://apts.informaticos.ar/mcp",
+      "enabled": true,
+      "headers": {
+        "Authorization": "Bearer {env:APTS_API_KEY}",
+        "X-APTS-Project-Url": "{env:APTS_PROJECT_URL}",
+        "X-APTS-Agent-Name": "{env:APTS_AGENT_NAME}",
+        "X-APTS-Agent-Email": "{env:APTS_AGENT_EMAIL}"
+      }
+    }
+  }
+}

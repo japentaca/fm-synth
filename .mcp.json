@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "apts": {
+      "type": "http",
+      "url": "https://apts.informaticos.ar/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APTS_API_KEY}",
+        "X-APTS-Project-Url": "${APTS_PROJECT_URL}",
+        "X-APTS-Agent-Name": "${APTS_AGENT_NAME}",
+        "X-APTS-Agent-Email": "${APTS_AGENT_EMAIL}"
+      }
+    }
+  }
+}
