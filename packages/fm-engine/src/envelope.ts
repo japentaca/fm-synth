@@ -18,6 +18,14 @@ export const SUSTAIN_STAGE = 2;
 /** Etapa a la que el note-off transfiere el control (RF-7). */
 export const RELEASE_STAGE = 3;
 
+/**
+ * Etapa transitoria del robo de voz (RF-21): apaga hacia cero a la velocidad
+ * más rápida de la tabla, sin encadenar a ninguna otra etapa. `advanceEnvelope`
+ * sólo encadena por debajo de `SUSTAIN_STAGE`, así que el nivel se queda
+ * exactamente en cero hasta que la voz dispara la nota que la robó.
+ */
+export const STEAL_STAGE = 4;
+
 /** Barrido completo de la escala a la velocidad más lenta, en segundos. */
 const SLOWEST_SWEEP_SECONDS = 40;
 
@@ -113,6 +121,23 @@ export function releaseEnvelope(
 /** La envolvente llegó al objetivo de la etapa de liberación. */
 export function isEnvelopeFinished(state: EnvelopeState): boolean {
   return state.stage === RELEASE_STAGE && state.level === state.target;
+}
+
+/**
+ * Empieza el apagado rápido del robo de voz, desde el nivel corriente hacia
+ * cero, sin tocarlo (el mismo principio que `releaseEnvelope`: recolocarlo es
+ * la discontinuidad que RF-9 prohíbe, y acá es además la que el robo de voz no
+ * puede producir).
+ */
+export function beginStealFade(state: EnvelopeState, sampleRate: number): void {
+  state.stage = STEAL_STAGE;
+  state.target = 0;
+  state.increment = rateStepsPerSecond(MAX_RATE) / sampleRate;
+}
+
+/** El apagado rápido del robo de voz llegó a cero. */
+export function isStealFadeFinished(state: EnvelopeState): boolean {
+  return state.stage === STEAL_STAGE && state.level === state.target;
 }
 
 /**

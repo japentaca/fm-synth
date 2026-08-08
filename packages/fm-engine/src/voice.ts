@@ -1,8 +1,10 @@
 import { OPERATOR_COUNT, type Patch } from '@fm/core';
 import {
   advanceEnvelope,
+  beginStealFade,
   createEnvelopeState,
   isEnvelopeFinished,
+  isStealFadeFinished,
   releaseEnvelope,
   startEnvelope,
   type EnvelopeState
@@ -20,11 +22,14 @@ import {
 export interface Voice {
   note: number;
   active: boolean;
-  /**
-   * Orden de disparo. Todavía no se usa: la política de robo de voces (RF-21)
-   * llega con la polifonía.
-   */
+  /** Orden de disparo: lo que compara la política de robo de voces (RF-21). */
   startedAt: number;
+  /** true entre el note-off y que la voz deje de sonar (RF-7); la hace elegible para el robo antes que cualquiera sonando. */
+  releasing: boolean;
+  /** true mientras la voz se apaga rápido para robarse hacia `pendingNote` (RF-21). */
+  stealing: boolean;
+  /** Nota que arranca cuando termina el apagado del robo. Reservada con la voz, nunca creada en el render (RNF-4). */
+  readonly pendingNote: { note: number; startedAt: number };
   readonly operators: OperatorState[];
   /** Ganancia por operador, recalculada al afinar la voz. */
   readonly gains: Float32Array;
@@ -44,6 +49,9 @@ export function createVoice(): Voice {
     note: 0,
     active: false,
     startedAt: 0,
+    releasing: false,
+    stealing: false,
+    pendingNote: { note: 0, startedAt: 0 },
     operators,
     gains: new Float32Array(OPERATOR_COUNT),
     envelopes
@@ -88,6 +96,8 @@ export function startVoice(
   voice.note = note;
   voice.active = true;
   voice.startedAt = startedAt;
+  voice.releasing = false;
+  voice.stealing = false;
 
   if (patch.oscillatorSync) {
     for (const operator of voice.operators) {
@@ -109,8 +119,32 @@ export function startVoice(
  * prohíbe.
  */
 export function releaseVoice(voice: Voice, patch: Patch, sampleRate: number): void {
+  voice.releasing = true;
+
   for (let i = 0; i < OPERATOR_COUNT; i += 1) {
     releaseEnvelope(voice.envelopes[i], patch.operators[i].envelope, sampleRate);
+  }
+}
+
+/**
+ * Roba la voz para `note`: en vez de cortarla, apaga sus envolventes a la
+ * velocidad más rápida (RF-9 prohíbe el salto) y deja la nota pendiente.
+ * `renderVoiceInto` dispara `startVoice` con ella en la muestra exacta en que
+ * las seis envolventes llegan a cero (RF-21: "sin salto audible").
+ */
+export function stealVoice(
+  voice: Voice,
+  patch: Patch,
+  sampleRate: number,
+  note: number,
+  startedAt: number
+): void {
+  voice.stealing = true;
+  voice.pendingNote.note = note;
+  voice.pendingNote.startedAt = startedAt;
+
+  for (let i = 0; i < OPERATOR_COUNT; i += 1) {
+    beginStealFade(voice.envelopes[i], sampleRate);
   }
 }
 
@@ -148,24 +182,42 @@ function isVoiceFinished(voice: Voice): boolean {
  * Todos los operadores avanzan fase y envolvente, tengan ganancia o no: si
  * cualquiera de las dos se congelara mientras el operador está mudo, al subirle
  * el nivel entraría desde un estado viejo y produciría un salto.
+ *
+ * Escribe sólo `[start, end)`: `process` parte el bloque en los offsets de la
+ * cola de eventos para que los disparos caigan en la muestra exacta (RF-22),
+ * no reparte el buffer entero por evento.
+ *
+ * Mientras la voz está robándose (`stealing`), cada muestra revisa si las seis
+ * envolventes ya llegaron a cero; en la muestra en que eso ocurre dispara
+ * `startVoice` con la nota pendiente y sigue rellenando el resto del rango con
+ * ella, sin discontinuidad porque ambos lados del empalme valen cero.
  */
 export function renderVoiceInto(
   voice: Voice,
   patch: Patch,
   sampleRate: number,
-  output: Float32Array
+  output: Float32Array,
+  start = 0,
+  end = output.length
 ): void {
   const { operators, gains, envelopes } = voice;
 
-  for (let i = 0; i < output.length; i += 1) {
+  for (let i = start; i < end; i += 1) {
     let sample = 0;
+    let stealFadeDone = voice.stealing;
 
     for (let op = 0; op < OPERATOR_COUNT; op += 1) {
       const envelope = advanceEnvelope(envelopes[op], patch.operators[op].envelope, sampleRate);
       sample += advanceOperator(operators[op]) * gains[op] * envelope;
+
+      if (voice.stealing && !isStealFadeFinished(envelopes[op])) stealFadeDone = false;
     }
 
     output[i] += sample;
+
+    if (voice.stealing && stealFadeDone) {
+      startVoice(voice, patch, voice.pendingNote.note, sampleRate, voice.pendingNote.startedAt);
+    }
   }
 
   if (isVoiceFinished(voice)) {
