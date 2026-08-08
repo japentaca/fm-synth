@@ -1,4 +1,12 @@
 export {
+  ALGORITHMS,
+  computeEvaluationOrder,
+  type Algorithm,
+  type OperatorRouting,
+  type OperatorRoutings
+} from './algorithms';
+
+export {
   createDefaultPatch,
   OPERATOR_COUNT,
   PATCH_VERSION,
