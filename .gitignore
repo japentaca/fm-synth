@@ -8,3 +8,6 @@ build/
 *.db-wal
 *.db-shm
 .apts/agent-resilience-log.jsonl
+test-results/
+playwright-report/
+apps/web/static/fm-processor.js

@@ -21,4 +21,9 @@ jobs:
       # Typecheck de los tres paquetes, aislamiento del motor (RNF-6) y tests.
       - run: npm run check
 
+      # Banco de pruebas de navegador (B-2, §7.1): instancia el AudioWorklet
+      # real en Chromium y compara su salida contra el motor en Node.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
       - run: npm run build --workspace apps/web

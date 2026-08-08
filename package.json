@@ -13,12 +13,14 @@
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
     "check:isolation": "node scripts/check-isolation.ts",
     "check": "npm run typecheck && npm run check:isolation && npm run test",
+    "test:browser": "playwright test",
     "bench:update": "vitest run --config vitest.bench.config.ts"
   },
   "engines": {
     "node": ">=22.18"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@types/node": "^26.2.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.10"

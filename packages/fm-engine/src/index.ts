@@ -40,6 +40,8 @@ export {
 } from './frequency';
 export {
   DB_PER_STEP,
+  gainToOutputLevel,
+  gainToScaledLevel,
   MAX_OUTPUT_LEVEL,
   MAX_SCALED_LEVEL,
   outputLevelToGain,

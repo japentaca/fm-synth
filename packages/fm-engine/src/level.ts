@@ -50,3 +50,52 @@ export function scaledLevelToGain(scaled: number): number {
 export function outputLevelToGain(level: number): number {
   return scaledLevelToGain(scaleOutputLevel(level));
 }
+
+function clampGain(gain: number): number {
+  if (!Number.isFinite(gain)) return 0;
+  return Math.min(1, Math.max(0, gain));
+}
+
+/**
+ * Inversa continua de `scaledLevelToGain`: ganancia lineal a la escala
+ * interna 0–127. La curva es logarítmica (dB por paso), así que un paso
+ * lineal en `outputLevel` no es un paso audible parejo — suavizar un cambio
+ * de nivel en el dominio de la ganancia, no en el del parámetro crudo,
+ * requiere poder ir y volver entre los dos dominios (RF-24, AD-18).
+ */
+export function gainToScaledLevel(gain: number): number {
+  const clamped = clampGain(gain);
+  if (clamped <= 0) return 0;
+
+  return MAX_SCALED_LEVEL + (20 * Math.log10(clamped)) / DB_PER_STEP;
+}
+
+/**
+ * Inversa continua de `scaleOutputLevel`: interpola dentro de la tabla de
+ * niveles bajos en vez de saltar de paso en paso, igual que
+ * `scaledLevelToGain` admite valores continuos del lado de la ganancia.
+ */
+function scaledLevelToOutputLevel(scaled: number): number {
+  if (scaled <= 0) return 0;
+
+  const lowHighBoundary = 28 + (LOW_LEVEL_LIMIT - 1);
+  if (scaled >= lowHighBoundary) {
+    return Math.min(MAX_OUTPUT_LEVEL, scaled - 28);
+  }
+
+  for (let level = 1; level < LOW_LEVEL_LIMIT; level += 1) {
+    if (scaled <= LOW_LEVEL_TABLE[level]) {
+      const lower = LOW_LEVEL_TABLE[level - 1];
+      const upper = LOW_LEVEL_TABLE[level];
+      const fraction = upper === lower ? 0 : (scaled - lower) / (upper - lower);
+      return level - 1 + fraction;
+    }
+  }
+
+  return LOW_LEVEL_LIMIT - 1;
+}
+
+/** Inversa continua de `outputLevelToGain`: ganancia lineal a nivel de salida 0–99. */
+export function gainToOutputLevel(gain: number): number {
+  return scaledLevelToOutputLevel(gainToScaledLevel(gain));
+}

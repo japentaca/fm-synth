@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DB_PER_STEP, MAX_SCALED_LEVEL, outputLevelToGain, scaleOutputLevel } from '../src/index';
+import {
+  DB_PER_STEP,
+  gainToOutputLevel,
+  MAX_SCALED_LEVEL,
+  outputLevelToGain,
+  scaleOutputLevel
+} from '../src/index';
 
 describe('scaleOutputLevel', () => {
   it('lleva el nivel máximo al tope de la escala interna', () => {
@@ -54,5 +60,44 @@ describe('outputLevelToGain', () => {
       expect(gain).toBeGreaterThan(outputLevelToGain(level - 1));
       expect(gain).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('gainToOutputLevel', () => {
+  it('es la inversa de outputLevelToGain en los niveles enteros', () => {
+    for (let level = 0; level <= 99; level += 1) {
+      expect(gainToOutputLevel(outputLevelToGain(level))).toBeCloseTo(level, 6);
+    }
+  });
+
+  it('ganancia 0 es nivel 0, ganancia 1 es nivel máximo', () => {
+    expect(gainToOutputLevel(0)).toBe(0);
+    expect(gainToOutputLevel(1)).toBeCloseTo(99, 6);
+  });
+
+  it('es monótona y nunca produce valores no numéricos', () => {
+    let previous = gainToOutputLevel(0);
+    for (let i = 1; i <= 100; i += 1) {
+      const level = gainToOutputLevel(i / 100);
+      expect(Number.isFinite(level)).toBe(true);
+      expect(level).toBeGreaterThanOrEqual(previous);
+      previous = level;
+    }
+  });
+
+  it('acota entradas fuera de rango en vez de producir NaN', () => {
+    expect(gainToOutputLevel(-1)).toBe(0);
+    expect(gainToOutputLevel(2)).toBeCloseTo(99, 6);
+    expect(gainToOutputLevel(Number.NaN)).toBe(0);
+  });
+
+  it('un paso pequeño de ganancia cerca del tope no vuelve a saltar varios decibeles de nivel', () => {
+    // Esto es justo lo que el suavizado del host necesita (RF-24, AD-18): un
+    // paso lineal en ganancia, cerca de ganancia 1, tiene que traducirse en
+    // un paso de nivel PEQUEÑO — si acá saltara varias unidades de nivel (y
+    // por lo tanto varios dB), suavizar la ganancia no serviría de nada.
+    const highLevel = gainToOutputLevel(0.99);
+    const nearTop = gainToOutputLevel(1);
+    expect(nearTop - highLevel).toBeLessThan(5);
   });
 });

@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build",
+    "build:worklet": "node scripts/build-worklet.mjs",
+    "dev": "npm run build:worklet && vite dev",
+    "build": "npm run build:worklet && vite build",
     "preview": "vite preview",
     "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
