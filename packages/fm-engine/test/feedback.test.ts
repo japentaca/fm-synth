@@ -17,7 +17,7 @@ import {
 } from '../src/index';
 import { peakAmplitude } from './helpers/measure';
 import { magnitudeAt } from './helpers/spectrum';
-import { createVoice, renderVoiceInto, startVoice } from '../src/voice';
+import { createVoice, renderVoiceInto, startVoice, stealVoice } from '../src/voice';
 
 const SAMPLE_RATE = 48_000;
 const NOTE = 69; // A4
@@ -183,6 +183,47 @@ describe('el lazo de realimentación reproduce el promedio de las dos últimas s
     // atrás.
     expect(voice.lastFeedbackOperator).toBe(algorithmA.feedbackOperator);
     expect(voice.feedbackHistory2[algorithmA.feedbackOperator]).toBe(0);
+  });
+
+  it('un robo de voz que dispara la nota pendiente a mitad de bloque resincroniza lastFeedbackOperator en vez de dejarlo en -1', () => {
+    // El apagado del robo siempre corre a la velocidad más rápida de la
+    // tabla (`beginStealFade`), así que tarda un número fijo de muestras que
+    // no es múltiplo de 128: `startVoice` se dispara a mitad del bucle de
+    // `renderVoiceInto`, no en un borde de bloque.
+    const { patch } = soloFeedbackPatch(1, 7); // feedbackOperator = 5
+    const voice = createVoice();
+    startVoice(voice, patch, NOTE, SAMPLE_RATE, 1);
+
+    const block = new Float32Array(128);
+    renderVoiceInto(voice, patch, SAMPLE_RATE, block);
+
+    // Historial no trivial antes de robar la voz.
+    expect(voice.feedbackHistory1[5]).not.toBe(0);
+
+    stealVoice(voice, patch, SAMPLE_RATE, NOTE + 1, 2);
+
+    let blocksRendered = 0;
+    while (voice.stealing && blocksRendered < 10) {
+      renderVoiceInto(voice, patch, SAMPLE_RATE, block);
+      blocksRendered += 1;
+    }
+
+    // El robo tiene que haber completado dentro de esta prueba: si no, el
+    // resto de la aserción no ejercita el escenario.
+    expect(voice.stealing).toBe(false);
+
+    // `startVoice`, disparado a mitad del bucle que acaba de correr, deja
+    // `lastFeedbackOperator` en -1 momentáneamente; la resincronización al
+    // final de `renderVoiceInto` tiene que dejarlo de nuevo en el operador
+    // vigente, no en ese -1 transitorio.
+    expect(voice.lastFeedbackOperator).toBe(5);
+
+    // Si `lastFeedbackOperator` se hubiera quedado en -1, este bloque
+    // volvería a poner en cero el historial que la nota robada ya reconstruyó
+    // desde que arrancó, en vez de seguir acumulándolo.
+    renderVoiceInto(voice, patch, SAMPLE_RATE, block);
+    expect(voice.feedbackHistory1[5]).not.toBe(0);
+    expect(voice.feedbackHistory2[5]).not.toBe(0);
   });
 });
 

@@ -325,9 +325,23 @@ export function renderVoiceInto(
     output[i] += sample;
 
     if (voice.stealing && stealFadeDone) {
+      // El robo dispara la nota pendiente a mitad de este mismo bucle:
+      // `startVoice` pone `lastFeedbackOperator` en -1 para que una nota
+      // nueva arranque en silencio (más arriba en este archivo). Pero acá
+      // adentro `feedbackOperator` ya se resolvió antes del bucle y no
+      // cambia, así que ese -1 no lo lee nadie hasta la resincronización de
+      // más abajo: sin ella, la próxima llamada vería -1 contra el mismo
+      // operador de siempre y borraría el historial recién reconstruido tras
+      // el robo.
       startVoice(voice, patch, voice.pendingNote.note, sampleRate, voice.pendingNote.startedAt);
     }
   }
+
+  // Al llegar acá `feedbackHistory1/2[feedbackOperator]` ya reflejan el
+  // estado vigente del operador con el lazo —sea porque no cambió, porque el
+  // chequeo de arriba lo reseteó, o porque un robo disparó `startVoice` a
+  // mitad de bucle y lo dejó en -1—: siempre corresponde resincronizar acá.
+  voice.lastFeedbackOperator = feedbackOperator;
 
   if (isVoiceFinished(voice)) {
     voice.active = false;
