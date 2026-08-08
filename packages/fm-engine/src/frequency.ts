@@ -33,11 +33,13 @@ export function noteToFrequency(note: number, transpose = 0): number {
 }
 
 /**
- * Múltiplo de la frecuencia de la nota en modo ratio.
+ * Múltiplo de la frecuencia de la nota en modo ratio (RF-3).
  *
  * El paso grueso 0 vale 0.5 —media frecuencia de la nota— y el fino escala
- * multiplicativamente, que es como opera el instrumento de referencia: el
- * fino es un porcentaje del grueso, no una centésima absoluta.
+ * multiplicativamente: es un porcentaje del grueso, no una centésima absoluta.
+ * Con grueso 2 y fino 50 el múltiplo es 3.00, no 2.50, y el máximo del rango es
+ * 31 × 1.99 = 61.69. Leerlo como una suma desafina todo patch importado con
+ * fino distinto de cero y grueso mayor que uno.
  */
 export function ratioFor(coarse: number, fine: number): number {
   const base = coarse === 0 ? 0.5 : coarse;

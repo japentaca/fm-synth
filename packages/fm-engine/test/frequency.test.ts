@@ -40,10 +40,23 @@ describe('ratioFor', () => {
   it('el paso fino escala el grueso, no le suma centésimas absolutas', () => {
     // El fino es un porcentaje del grueso: con grueso 2 y fino 50 el múltiplo
     // es 3.00, no 2.50. Es el comportamiento del instrumento de referencia, y
-    // de él dependen los timbres de los bancos SysEx.
+    // de él dependen los timbres de los bancos SysEx (RF-3).
     expect(ratioFor(1, 50)).toBeCloseTo(1.5, 10);
     expect(ratioFor(2, 50)).toBeCloseTo(3, 10);
     expect(ratioFor(0, 50)).toBeCloseTo(0.75, 10);
+  });
+
+  it('cubre el rango de RF-3, de 0.50 a 61.69', () => {
+    expect(ratioFor(0, 0)).toBeCloseTo(0.5, 10);
+    expect(ratioFor(31, 99)).toBeCloseTo(61.69, 10);
+  });
+
+  it('el tamaño del paso fino crece con el grueso', () => {
+    // Un paso fino vale el 1% del grueso: 0.005 sobre 0.5, 0.01 sobre 1 y
+    // 0.31 sobre 31.
+    expect(ratioFor(0, 1) - ratioFor(0, 0)).toBeCloseTo(0.005, 10);
+    expect(ratioFor(1, 1) - ratioFor(1, 0)).toBeCloseTo(0.01, 10);
+    expect(ratioFor(31, 1) - ratioFor(31, 0)).toBeCloseTo(0.31, 10);
   });
 });
 

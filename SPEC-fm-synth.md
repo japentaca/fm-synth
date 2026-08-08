@@ -39,8 +39,15 @@ envolventes profundas y no reproduce el timbre de referencia.
 
 | Modo | Comportamiento | Rango |
 |---|---|---|
-| `ratio` | Múltiplo de la frecuencia de la nota | 0.50 – 31.99, en pasos gruesos (0–31) y finos (0–99) |
+| `ratio` | Múltiplo de la frecuencia de la nota | 0.50 – 61.69, en pasos gruesos (0–31) y finos (0–99) |
 | `fixed` | Frecuencia absoluta, independiente de la nota | ~1 Hz – 9.772 kHz, escala logarítmica de 4 décadas |
+
+En modo `ratio` el paso grueso 0 vale 0.5 y el resto es el entero correspondiente. El paso
+fino es **multiplicativo sobre el grueso**, no una centésima absoluta: el múltiplo efectivo
+es `grueso × (1 + fino/100)`. Con grueso 2 y fino 50 el múltiplo es 3.00, no 2.50; el
+máximo es 31 × 1.99 = 61.69. Es el comportamiento del instrumento de referencia, y de él
+depende el timbre de los bancos SysEx importados: una lectura aditiva del paso fino
+desafina todo patch con `fino ≠ 0` y `grueso ≥ 2`.
 
 **RF-4.** Cada operador admite un desafinado (`detune`) de −7 a +7 pasos, con una
 desviación del orden de pocos cents por paso.
