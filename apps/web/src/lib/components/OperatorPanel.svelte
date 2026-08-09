@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Curve, Operator } from '@fm/core';
+  import { createDefaultOperator, type Curve, type Operator } from '@fm/core';
   import EnvelopeGraph from './EnvelopeGraph.svelte';
+  import Knob from './Knob.svelte';
 
   /**
    * Panel de edición de un operador (RF-26): expone RF-3 a RF-9 y RF-14 a
@@ -10,6 +11,11 @@
    * (AD-20), igual que `AlgorithmPicker`. Recargar el store desde un preset
    * reemplaza `operator` entero y el panel se redibuja solo, sin estado
    * local que pueda quedar desincronizado.
+   *
+   * Los parámetros numéricos son controles rotatorios (RF-29): `Knob` lee su
+   * valor por defecto de `createDefaultOperator`, la misma función que arma
+   * la voz de inicialización, para que "doble activación" vuelva al mismo
+   * valor con el que arranca el editor, no a uno inventado acá.
    */
   interface Props {
     operator: Operator;
@@ -19,6 +25,8 @@
 
   let { operator, index, onparamchange }: Props = $props();
 
+  const defaults = $derived(createDefaultOperator(index));
+
   const CURVES: readonly Curve[] = ['lin-', 'exp-', 'exp+', 'lin+'];
   const STAGES = [0, 1, 2, 3] as const;
 
@@ -26,10 +34,8 @@
     return ['operators', index, ...segments].join('.');
   }
 
-  function onNumberInput(segments: (string | number)[], event: Event): void {
-    const target = event.currentTarget as HTMLInputElement;
-    const value = Number(target.value);
-    if (Number.isFinite(value)) onparamchange(path(...segments), value);
+  function onKnobChange(segments: (string | number)[], value: number): void {
+    onparamchange(path(...segments), value);
   }
 
   function onModeChange(event: Event): void {
@@ -65,54 +71,42 @@
         <option value="fixed">Fija</option>
       </select>
     </label>
-    <label>
-      Grueso
-      <input
-        type="number"
-        min="0"
-        max="31"
-        step="1"
-        value={operator.coarse}
-        oninput={(event) => onNumberInput(['coarse'], event)}
-      />
-    </label>
-    <label>
-      Fino
-      <input
-        type="number"
-        min="0"
-        max="99"
-        step="1"
-        value={operator.fine}
-        oninput={(event) => onNumberInput(['fine'], event)}
-      />
-    </label>
-    <label>
-      Desafinado
-      <input
-        type="number"
-        min="-7"
-        max="7"
-        step="1"
-        value={operator.detune}
-        oninput={(event) => onNumberInput(['detune'], event)}
-      />
-    </label>
+    <Knob
+      label={`Grueso, operador ${index + 1}`}
+      value={operator.coarse}
+      min={0}
+      max={31}
+      defaultValue={defaults.coarse}
+      onchange={(value) => onKnobChange(['coarse'], value)}
+    />
+    <Knob
+      label={`Fino, operador ${index + 1}`}
+      value={operator.fine}
+      min={0}
+      max={99}
+      defaultValue={defaults.fine}
+      onchange={(value) => onKnobChange(['fine'], value)}
+    />
+    <Knob
+      label={`Desafinado, operador ${index + 1}`}
+      value={operator.detune}
+      min={-7}
+      max={7}
+      defaultValue={defaults.detune}
+      onchange={(value) => onKnobChange(['detune'], value)}
+    />
   </fieldset>
 
   <fieldset>
     <legend>Nivel</legend>
-    <label>
-      Nivel de salida
-      <input
-        type="number"
-        min="0"
-        max="99"
-        step="1"
-        value={operator.outputLevel}
-        oninput={(event) => onNumberInput(['outputLevel'], event)}
-      />
-    </label>
+    <Knob
+      label={`Nivel de salida, operador ${index + 1}`}
+      value={operator.outputLevel}
+      min={0}
+      max={99}
+      defaultValue={defaults.outputLevel}
+      onchange={(value) => onKnobChange(['outputLevel'], value)}
+    />
   </fieldset>
 
   <fieldset>
@@ -121,45 +115,36 @@
     {#each STAGES as stage (stage)}
       <div class="stage">
         <span>Etapa {stage + 1}</span>
-        <label>
-          Velocidad
-          <input
-            type="number"
-            min="0"
-            max="99"
-            step="1"
-            value={operator.envelope.rates[stage]}
-            oninput={(event) => onNumberInput(['envelope', 'rates', stage], event)}
-          />
-        </label>
-        <label>
-          Nivel
-          <input
-            type="number"
-            min="0"
-            max="99"
-            step="1"
-            value={operator.envelope.levels[stage]}
-            oninput={(event) => onNumberInput(['envelope', 'levels', stage], event)}
-          />
-        </label>
+        <Knob
+          label={`Velocidad, operador ${index + 1}, etapa ${stage + 1}`}
+          value={operator.envelope.rates[stage]}
+          min={0}
+          max={99}
+          defaultValue={defaults.envelope.rates[stage]}
+          onchange={(value) => onKnobChange(['envelope', 'rates', stage], value)}
+        />
+        <Knob
+          label={`Nivel, operador ${index + 1}, etapa ${stage + 1}`}
+          value={operator.envelope.levels[stage]}
+          min={0}
+          max={99}
+          defaultValue={defaults.envelope.levels[stage]}
+          onchange={(value) => onKnobChange(['envelope', 'levels', stage], value)}
+        />
       </div>
     {/each}
   </fieldset>
 
   <fieldset>
     <legend>Escalado por tecla</legend>
-    <label>
-      Punto de quiebre
-      <input
-        type="number"
-        min="0"
-        max="127"
-        step="1"
-        value={operator.levelScaling.breakpoint}
-        oninput={(event) => onNumberInput(['levelScaling', 'breakpoint'], event)}
-      />
-    </label>
+    <Knob
+      label={`Punto de quiebre, operador ${index + 1}`}
+      value={operator.levelScaling.breakpoint}
+      min={0}
+      max={127}
+      defaultValue={defaults.levelScaling.breakpoint}
+      onchange={(value) => onKnobChange(['levelScaling', 'breakpoint'], value)}
+    />
     <label>
       Curva izquierda
       <select
@@ -171,17 +156,14 @@
         {/each}
       </select>
     </label>
-    <label>
-      Profundidad izquierda
-      <input
-        type="number"
-        min="0"
-        max="99"
-        step="1"
-        value={operator.levelScaling.leftDepth}
-        oninput={(event) => onNumberInput(['levelScaling', 'leftDepth'], event)}
-      />
-    </label>
+    <Knob
+      label={`Profundidad izquierda, operador ${index + 1}`}
+      value={operator.levelScaling.leftDepth}
+      min={0}
+      max={99}
+      defaultValue={defaults.levelScaling.leftDepth}
+      onchange={(value) => onKnobChange(['levelScaling', 'leftDepth'], value)}
+    />
     <label>
       Curva derecha
       <select
@@ -193,54 +175,42 @@
         {/each}
       </select>
     </label>
-    <label>
-      Profundidad derecha
-      <input
-        type="number"
-        min="0"
-        max="99"
-        step="1"
-        value={operator.levelScaling.rightDepth}
-        oninput={(event) => onNumberInput(['levelScaling', 'rightDepth'], event)}
-      />
-    </label>
+    <Knob
+      label={`Profundidad derecha, operador ${index + 1}`}
+      value={operator.levelScaling.rightDepth}
+      min={0}
+      max={99}
+      defaultValue={defaults.levelScaling.rightDepth}
+      onchange={(value) => onKnobChange(['levelScaling', 'rightDepth'], value)}
+    />
   </fieldset>
 
   <fieldset>
     <legend>Sensibilidad</legend>
-    <label>
-      Escalado de velocidad por tecla
-      <input
-        type="number"
-        min="0"
-        max="7"
-        step="1"
-        value={operator.rateScaling}
-        oninput={(event) => onNumberInput(['rateScaling'], event)}
-      />
-    </label>
-    <label>
-      Sensibilidad a velocidad de pulsación
-      <input
-        type="number"
-        min="0"
-        max="7"
-        step="1"
-        value={operator.velocitySens}
-        oninput={(event) => onNumberInput(['velocitySens'], event)}
-      />
-    </label>
-    <label>
-      Sensibilidad a modulación de amplitud
-      <input
-        type="number"
-        min="0"
-        max="3"
-        step="1"
-        value={operator.amplitudeModSens}
-        oninput={(event) => onNumberInput(['amplitudeModSens'], event)}
-      />
-    </label>
+    <Knob
+      label={`Escalado de velocidad por tecla, operador ${index + 1}`}
+      value={operator.rateScaling}
+      min={0}
+      max={7}
+      defaultValue={defaults.rateScaling}
+      onchange={(value) => onKnobChange(['rateScaling'], value)}
+    />
+    <Knob
+      label={`Sensibilidad a velocidad de pulsación, operador ${index + 1}`}
+      value={operator.velocitySens}
+      min={0}
+      max={7}
+      defaultValue={defaults.velocitySens}
+      onchange={(value) => onKnobChange(['velocitySens'], value)}
+    />
+    <Knob
+      label={`Sensibilidad a modulación de amplitud, operador ${index + 1}`}
+      value={operator.amplitudeModSens}
+      min={0}
+      max={3}
+      defaultValue={defaults.amplitudeModSens}
+      onchange={(value) => onKnobChange(['amplitudeModSens'], value)}
+    />
   </fieldset>
 </section>
 
@@ -281,9 +251,5 @@
     flex-direction: column;
     font-size: 0.8rem;
     gap: 0.15rem;
-  }
-
-  input[type='number'] {
-    width: 4rem;
   }
 </style>

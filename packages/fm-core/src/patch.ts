@@ -78,7 +78,7 @@ export const PITCH_ENVELOPE_CENTER = 50;
  * en el algoritmo 1 es el único portador que suena, y los otros cinco quedan
  * como moduladores mudos hasta que el usuario los levante.
  */
-function createDefaultOperator(index: number): Operator {
+export function createDefaultOperator(index: number): Operator {
   return {
     enabled: true,
     mode: 'ratio',

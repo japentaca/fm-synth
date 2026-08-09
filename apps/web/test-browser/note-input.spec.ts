@@ -75,4 +75,21 @@ test.describe('/edit — entrada de notas', () => {
       await page.keyboard.up('a');
     }
   });
+
+  // RF-29: toda funcionalidad del editor es alcanzable por teclado, y el
+  // teclado en pantalla no es la excepción — enfocar una tecla con Tab y
+  // sostener Enter/Espacio debe sonar igual que sostenerla con el puntero.
+  test('una tecla en pantalla enfocada por teclado suena con Enter, sin usar el puntero', async ({ page }) => {
+    await page.goto('/edit');
+
+    const key = page.getByRole('button', { name: 'Tecla C4' });
+    await key.focus();
+
+    await page.keyboard.down('Enter');
+    try {
+      await waitForSpectrumToDraw(page);
+    } finally {
+      await page.keyboard.up('Enter');
+    }
+  });
 });

@@ -21,8 +21,12 @@ test.describe('/edit — panel de edición por operador', () => {
 
     // Voz de inicialización: sólo el operador 1 suena (outputLevel 99), el
     // resto arranca en silencio (outputLevel 0) — createDefaultPatch().
-    await expect(panels.nth(0).getByLabel('Nivel de salida')).toHaveValue('99');
-    await expect(panels.nth(1).getByLabel('Nivel de salida')).toHaveValue('0');
+    await expect(
+      panels.nth(0).getByRole('slider', { name: 'Nivel de salida, operador 1', exact: true })
+    ).toHaveAttribute('aria-valuenow', '99');
+    await expect(
+      panels.nth(1).getByRole('slider', { name: 'Nivel de salida, operador 2', exact: true })
+    ).toHaveAttribute('aria-valuenow', '0');
   });
 
   test('editar un control pasa por el store y vuelve a bajar por props (sin estado propio)', async ({
@@ -31,12 +35,13 @@ test.describe('/edit — panel de edición por operador', () => {
     await page.goto('/edit');
 
     const firstPanel = page.locator('.operator-panel').first();
-    const outputLevel = firstPanel.getByLabel('Nivel de salida');
+    const outputLevel = firstPanel.getByRole('slider', { name: 'Nivel de salida, operador 1', exact: true });
 
-    await outputLevel.fill('42');
-    await outputLevel.dispatchEvent('input');
+    await expect(outputLevel).toHaveAttribute('aria-valuenow', '99');
+    await outputLevel.focus();
+    await page.keyboard.press('ArrowDown');
 
-    await expect(outputLevel).toHaveValue('42');
+    await expect(outputLevel).toHaveAttribute('aria-valuenow', '94');
   });
 
   test('cambiar el modo de un operador se refleja en el select (enum no numérico)', async ({

@@ -7,6 +7,7 @@ export {
 } from './algorithms';
 
 export {
+  createDefaultOperator,
   createDefaultPatch,
   OPERATOR_COUNT,
   PATCH_VERSION,

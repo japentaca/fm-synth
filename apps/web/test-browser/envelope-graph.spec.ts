@@ -17,7 +17,7 @@ test.describe('/edit — editor gráfico de envolvente', () => {
     await expect(graph.locator('circle[role="slider"]')).toHaveCount(4);
   });
 
-  test('arrastrar verticalmente un punto de quiebre actualiza el nivel en el store (y en el input numérico)', async ({
+  test('arrastrar verticalmente un punto de quiebre actualiza el nivel en el store (y en el knob del operador)', async ({
     page
   }) => {
     await page.goto('/edit');
@@ -29,9 +29,12 @@ test.describe('/edit — editor gráfico de envolvente', () => {
     // que sus puntos se superponen — arrastrar ahí movería el que quede
     // encima en el orden de pintado, no necesariamente la etapa 1).
     const breakpoint = firstPanel.locator('svg.envelope-graph circle[role="slider"]').nth(3);
-    const levelInput = firstPanel.locator('.stage').nth(3).getByLabel('Nivel');
+    const levelKnob = firstPanel
+      .locator('.stage')
+      .nth(3)
+      .getByRole('slider', { name: 'Nivel, operador 1, etapa 4', exact: true });
 
-    await expect(levelInput).toHaveValue('0');
+    await expect(levelKnob).toHaveAttribute('aria-valuenow', '0');
 
     await breakpoint.scrollIntoViewIfNeeded();
     const box = await breakpoint.boundingBox();
@@ -43,7 +46,7 @@ test.describe('/edit — editor gráfico de envolvente', () => {
     await page.mouse.move(box.x + box.width / 2, box.y - 60, { steps: 5 });
     await page.mouse.up();
 
-    const updated = Number(await levelInput.inputValue());
+    const updated = Number(await levelKnob.getAttribute('aria-valuenow'));
     expect(updated).toBeGreaterThan(0);
   });
 
@@ -52,13 +55,16 @@ test.describe('/edit — editor gráfico de envolvente', () => {
 
     const firstPanel = page.locator('.operator-panel').first();
     const breakpoint = firstPanel.locator('svg.envelope-graph circle[role="slider"]').first();
-    const levelInput = firstPanel.locator('.stage').first().getByLabel('Nivel');
+    const levelKnob = firstPanel
+      .locator('.stage')
+      .first()
+      .getByRole('slider', { name: 'Nivel, operador 1, etapa 1', exact: true });
 
-    await expect(levelInput).toHaveValue('99');
+    await expect(levelKnob).toHaveAttribute('aria-valuenow', '99');
     await breakpoint.focus();
     await page.keyboard.press('ArrowDown');
 
-    await expect(levelInput).toHaveValue('98');
+    await expect(levelKnob).toHaveAttribute('aria-valuenow', '98');
   });
 
   test('una envolvente con release ascendente se dibuja ascendente (misma curva que el motor)', async ({
@@ -68,12 +74,21 @@ test.describe('/edit — editor gráfico de envolvente', () => {
 
     const firstPanel = page.locator('.operator-panel').first();
 
-    // Etapa 3 (índice 2, decaimiento 2 / sostenido): baja el nivel de sostenido.
-    await firstPanel.locator('.stage').nth(2).getByLabel('Nivel').fill('20');
-    await firstPanel.locator('.stage').nth(2).getByLabel('Nivel').dispatchEvent('input');
-    // Etapa 4 (índice 3, liberación): sube el nivel de liberación por encima del sostenido.
-    await firstPanel.locator('.stage').nth(3).getByLabel('Nivel').fill('90');
-    await firstPanel.locator('.stage').nth(3).getByLabel('Nivel').dispatchEvent('input');
+    // Etapa 3 (índice 2, decaimiento 2 / sostenido): baja el nivel de sostenido al mínimo, por teclado.
+    const sustainKnob = firstPanel
+      .locator('.stage')
+      .nth(2)
+      .getByRole('slider', { name: 'Nivel, operador 1, etapa 3', exact: true });
+    await sustainKnob.focus();
+    await page.keyboard.press('Home');
+
+    // Etapa 4 (índice 3, liberación): sube el nivel de liberación al máximo, por teclado.
+    const releaseKnob = firstPanel
+      .locator('.stage')
+      .nth(3)
+      .getByRole('slider', { name: 'Nivel, operador 1, etapa 4', exact: true });
+    await releaseKnob.focus();
+    await page.keyboard.press('End');
 
     const graph = firstPanel.locator('svg.envelope-graph');
     const circles = graph.locator('circle[role="slider"]');
