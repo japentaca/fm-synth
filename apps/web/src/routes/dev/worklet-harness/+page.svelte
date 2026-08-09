@@ -152,11 +152,73 @@
     return toResult(sampleRate, buffer);
   }
 
+  interface SpectrumSnapshot {
+    sampleRate: number;
+    fftSize: number;
+    magnitudesDb: number[];
+  }
+
+  /**
+   * Espectro en vivo del escenario de Bessel (RNF-1), leído con un
+   * `AnalyserNode` nativo — el mismo mecanismo que usa `SpectrumAnalyzer.svelte`
+   * (RF-28) en el editor de producción, no una segunda implementación de FFT.
+   * Existe para la historia de RF-28: sin esto, "sirve para observar las
+   * bandas laterales de RNF-1" no tiene ninguna verificación automatizada que
+   * ejercite el analizador real contra una señal que de verdad las tenga —
+   * el motor de producción todavía no enruta un operador a otro (RF-11
+   * pendiente, ver el comentario "Mezcla provisional" en `voice.ts`), así
+   * que un patch de dos operadores del editor no sirve para esto hoy. Este
+   * arnés usa la misma construcción de sólo prueba que ya sanciona la
+   * verificación de RNF-1 (`FmBesselTestProcessor`), en un `AudioContext`
+   * real (no offline: `AnalyserNode.getFloatFrequencyData` sólo tiene
+   * sentido leído en vivo, después de que el audio ya fluyó).
+   */
+  async function renderBesselSpectrumSnapshot(
+    sampleRate: number,
+    carrierHz: number,
+    modulatorHz: number,
+    modulationIndex: number,
+    fftSize: number
+  ): Promise<SpectrumSnapshot> {
+    const context = new AudioContext({ sampleRate });
+    await context.audioWorklet.addModule(BESSEL_WORKLET_URL);
+
+    const node = new AudioWorkletNode(context, FM_BESSEL_TEST_PROCESSOR_NAME, {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      processorOptions: { carrierHz, modulatorHz, modulationIndex }
+    });
+
+    const analyser = context.createAnalyser();
+    analyser.fftSize = fftSize;
+    // Sin promediado: la primera lectura ya refleja la ventana de audio real
+    // más reciente, sin esperar a que un filtro exponencial se asiente.
+    analyser.smoothingTimeConstant = 0;
+    node.connect(analyser).connect(context.destination);
+
+    if (context.state === 'suspended') await context.resume();
+
+    // Deja correr audio real más que de sobra para llenar una ventana de
+    // análisis completa (fftSize muestras) y absorber la latencia de arranque
+    // del hilo de audio.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const magnitudes = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(magnitudes);
+
+    node.disconnect();
+    await context.close();
+
+    return { sampleRate: context.sampleRate, fftSize, magnitudesDb: Array.from(magnitudes) };
+  }
+
   onMount(() => {
     (window as unknown as { __fmSynthHarness: unknown }).__fmSynthHarness = {
       renderParityBuffer,
       renderLiveEditBuffer,
-      renderBesselScenario
+      renderBesselScenario,
+      renderBesselSpectrumSnapshot
     };
   });
 </script>
