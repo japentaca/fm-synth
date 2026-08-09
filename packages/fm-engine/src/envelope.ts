@@ -64,6 +64,38 @@ export function rateStepsPerSecond(rate: number): number {
   return RATE_STEPS_PER_SECOND[Math.min(MAX_RATE, Math.max(0, Math.round(rate)))];
 }
 
+/**
+ * Inversa de `rateStepsPerSecond`: la velocidad de etapa 0–99 cuya entrada en
+ * `RATE_STEPS_PER_SECOND` más se acerca a un ritmo dado (pasos de la escala
+ * interna por segundo). Busca en la misma tabla que usa el motor — no
+ * reimplementa la fórmula geométrica — para que el editor gráfico de
+ * envolvente (RF-27) pueda convertir un arrastre horizontal de vuelta a una
+ * velocidad sin que la conversión pueda divergir de lo que suena.
+ */
+export function rateForStepsPerSecond(stepsPerSecond: number): number {
+  // `+Infinity` es una entrada válida (una distancia nula, "llegada instantánea", pide la
+  // velocidad más rápida): `!Number.isFinite` la marcaría como no-finita antes de que el
+  // siguiente chequeo la reconozca como "más rápida que la tabla entera", así que se resuelve
+  // acá, aparte, antes de tocar la tabla.
+  if (Number.isNaN(stepsPerSecond)) return 0;
+  if (stepsPerSecond === Number.POSITIVE_INFINITY) return MAX_RATE;
+  if (!Number.isFinite(stepsPerSecond) || stepsPerSecond <= RATE_STEPS_PER_SECOND[0]) return 0;
+  if (stepsPerSecond >= RATE_STEPS_PER_SECOND[MAX_RATE]) return MAX_RATE;
+
+  let low = 0;
+  let high = MAX_RATE;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (RATE_STEPS_PER_SECOND[mid] < stepsPerSecond) low = mid + 1;
+    else high = mid;
+  }
+
+  const lower = RATE_STEPS_PER_SECOND[low - 1];
+  const upper = RATE_STEPS_PER_SECOND[low];
+  const logTarget = Math.log(stepsPerSecond);
+  return Math.abs(logTarget - Math.log(lower)) <= Math.abs(Math.log(upper) - logTarget) ? low - 1 : low;
+}
+
 export interface EnvelopeState {
   /** Etapa activa, 0–3. */
   stage: number;

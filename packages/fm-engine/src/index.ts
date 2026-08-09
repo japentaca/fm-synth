@@ -14,6 +14,7 @@ export {
   ENVELOPE_STAGES,
   isEnvelopeFinished,
   MAX_RATE,
+  rateForStepsPerSecond,
   rateStepsPerSecond,
   releaseEnvelope,
   RELEASE_STAGE,
@@ -21,6 +22,14 @@ export {
   SUSTAIN_STAGE,
   type EnvelopeState
 } from './envelope';
+export {
+  computeEnvelopeCurve,
+  rateForStageDuration,
+  SUSTAIN_HOLD_SECONDS,
+  type EnvelopeBreakpoint,
+  type EnvelopeCurve,
+  type EnvelopeCurvePoint
+} from './envelope-curve';
 export { feedbackModulationIndex } from './feedback';
 export {
   A4_FREQUENCY,

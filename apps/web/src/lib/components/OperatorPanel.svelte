@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Curve, Operator } from '@fm/core';
+  import EnvelopeGraph from './EnvelopeGraph.svelte';
 
   /**
    * Panel de edición de un operador (RF-26): expone RF-3 a RF-9 y RF-14 a
@@ -116,6 +117,7 @@
 
   <fieldset>
     <legend>Envolvente</legend>
+    <EnvelopeGraph envelope={operator.envelope} {index} {onparamchange} />
     {#each STAGES as stage (stage)}
       <div class="stage">
         <span>Etapa {stage + 1}</span>

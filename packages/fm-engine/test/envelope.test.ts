@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createEngine,
   MAX_RATE,
+  rateForStepsPerSecond,
   rateStepsPerSecond,
   renderBlocks,
   scaleOutputLevel
@@ -121,6 +122,22 @@ describe('tiempos de ataque (§7.5)', () => {
     for (let rate = 1; rate <= MAX_RATE; rate += 1) {
       expect(rateStepsPerSecond(rate)).toBeGreaterThan(rateStepsPerSecond(rate - 1));
     }
+  });
+
+  it('rateForStepsPerSecond recupera exactamente la velocidad para cada entrada de su propia tabla', () => {
+    for (let rate = 0; rate <= MAX_RATE; rate += 1) {
+      expect(rateForStepsPerSecond(rateStepsPerSecond(rate))).toBe(rate);
+    }
+  });
+
+  it('rateForStepsPerSecond trata +Infinity como "más rápido que la tabla entera" (MAX_RATE), no como no-finito', () => {
+    expect(rateForStepsPerSecond(Number.POSITIVE_INFINITY)).toBe(MAX_RATE);
+  });
+
+  it('rateForStepsPerSecond con NaN o valores por debajo de la tabla cae en la velocidad más lenta', () => {
+    expect(rateForStepsPerSecond(Number.NaN)).toBe(0);
+    expect(rateForStepsPerSecond(0)).toBe(0);
+    expect(rateForStepsPerSecond(-1)).toBe(0);
   });
 
   it('el ataque es más corto cuanto mayor es la velocidad de la etapa', () => {
