@@ -67,6 +67,58 @@ export function listPresets(db: Database.Database, algorithm?: number): Preset[]
     .all(algorithm) as Preset[];
 }
 
+/** Portada de la biblioteca (§4.3 `/`): los más recientes entre los públicos. */
+export function listRecentPublicPresets(db: Database.Database, limit: number): Preset[] {
+  return db
+    .prepare('SELECT * FROM presets WHERE is_public = 1 ORDER BY updated_at DESC LIMIT ?')
+    .all(limit) as Preset[];
+}
+
+/**
+ * Cada palabra del texto de búsqueda se cita como frase literal de fts5, unidas por AND: un
+ * término que el usuario tipe como sintaxis de fts5 (`OR`, `NOT`, `col:`, `*`, paréntesis) se
+ * busca tal cual en vez de reinterpretarse como operador, así una búsqueda con esos caracteres
+ * no tira una excepción de sintaxis MATCH ni cambia el sentido de la consulta.
+ */
+function toFtsPhraseQuery(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .map((token) => `"${token.replace(/"/g, '""')}"`)
+    .join(' AND ');
+}
+
+export interface SearchPresetsOptions {
+  text?: string;
+  algorithm?: number;
+}
+
+/** RF-32: listado filtrado por topología y/o buscado por texto sobre nombre y etiquetas. */
+export function searchPresets(db: Database.Database, options: SearchPresetsOptions): Preset[] {
+  const text = options.text?.trim();
+  const params: unknown[] = [];
+  let sql: string;
+
+  if (text !== undefined && text.length > 0) {
+    sql = `SELECT presets.* FROM presets
+           JOIN presets_fts ON presets_fts.rowid = presets.rowid
+           WHERE presets_fts MATCH ?`;
+    params.push(toFtsPhraseQuery(text));
+    if (options.algorithm !== undefined) {
+      sql += ' AND presets.algorithm = ?';
+      params.push(options.algorithm);
+    }
+    sql += ' ORDER BY presets.updated_at DESC';
+  } else if (options.algorithm !== undefined) {
+    sql = 'SELECT * FROM presets WHERE algorithm = ? ORDER BY updated_at DESC';
+    params.push(options.algorithm);
+  } else {
+    sql = 'SELECT * FROM presets ORDER BY updated_at DESC';
+  }
+
+  return db.prepare(sql).all(...params) as Preset[];
+}
+
 export function getPreset(db: Database.Database, id: string): Preset | undefined {
   return db.prepare('SELECT * FROM presets WHERE id = ?').get(id) as Preset | undefined;
 }

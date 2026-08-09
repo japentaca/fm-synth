@@ -1,33 +1,35 @@
-import { createDefaultPatch } from '@fm/core';
-import type { PerformanceBaseline } from '../../../../packages/fm-engine/perf/baseline-schema';
-import performanceBaseline from '../../../../packages/fm-engine/perf/baseline.json';
-import type { PageServerLoad } from './$types';
+import { fail } from '@sveltejs/kit';
+import { getDatabase, listRecentPublicPresets } from '$lib/server/db';
+import { deletePresetById, duplicatePreset, readFormData, renamePreset } from '$lib/server/library-actions';
+import { toPresetSummary } from '$lib/server/presets-api';
+import type { Actions, PageServerLoad } from './$types';
 
-/**
- * Carga en el servidor: la portada de la biblioteca se renderiza sin
- * JavaScript en el cliente (RF-34). Por ahora sólo demuestra que la app
- * consume el patch de fm-core, la única definición que existe.
- *
- * El presupuesto de rendimiento (RNF-5) se importa como JSON estático: Vite
- * lo incorpora al bundle del servidor en build, así que no depende de leer
- * el sistema de archivos del despliegue en tiempo de ejecución.
- */
+const RECENT_PRESETS_LIMIT = 20;
+
+/** Portada de la biblioteca (§4.3 `/`): presets públicos recientes, sin JavaScript (RF-32/34). */
 export const load: PageServerLoad = () => {
-  const patch = createDefaultPatch();
-  const baseline = performanceBaseline as PerformanceBaseline;
+  const presets = listRecentPublicPresets(getDatabase(), RECENT_PRESETS_LIMIT).map(toPresetSummary);
+  return { presets };
+};
 
-  return {
-    patchName: patch.name,
-    algorithm: patch.algorithm,
-    operatorCount: patch.operators.length,
-    performance: {
-      nsPerVoicePerBlock: baseline.nsPerVoicePerBlock,
-      allowedRegressionRatio: baseline.allowedRegressionRatio,
-      referencePolyphony: baseline.reference.polyphony,
-      referenceOperatorsPerVoice: baseline.reference.operatorsPerVoice,
-      referenceCpuFractionPercent: baseline.reference.cpuFraction * 100,
-      referenceMachine: `${baseline.reference.machine.cpuModel} (${baseline.reference.machine.platform}/${baseline.reference.machine.arch})`,
-      referenceMeasuredAt: baseline.reference.measuredAt
-    }
-  };
+/** RF-31/34: renombrar, duplicar y eliminar por envío de formulario normal. */
+export const actions: Actions = {
+  rename: async ({ request }) => {
+    const formData = await readFormData(request);
+    if (formData === undefined) return fail(400, { errors: ['cuerpo: formulario inválido'] });
+    const result = renamePreset(formData);
+    if (!result.ok) return fail(result.status, { errors: result.errors });
+  },
+  duplicate: async ({ request }) => {
+    const formData = await readFormData(request);
+    if (formData === undefined) return fail(400, { errors: ['cuerpo: formulario inválido'] });
+    const result = duplicatePreset(formData);
+    if (!result.ok) return fail(result.status, { errors: result.errors });
+  },
+  delete: async ({ request }) => {
+    const formData = await readFormData(request);
+    if (formData === undefined) return fail(400, { errors: ['cuerpo: formulario inválido'] });
+    const result = deletePresetById(formData);
+    if (!result.ok) return fail(result.status, { errors: result.errors });
+  }
 };

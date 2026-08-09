@@ -31,6 +31,39 @@ export function toPresetResource(preset: Preset): PresetResource {
   };
 }
 
+/** Fila de biblioteca (§4.3 `/`, `/browse`): sin `data`, que sólo necesita el editor vía la API. */
+export interface PresetSummary {
+  id: string;
+  name: string;
+  author: string | null;
+  algorithm: number;
+  tags: string | null;
+  updatedAt: number;
+}
+
+export function toPresetSummary(preset: Preset): PresetSummary {
+  return {
+    id: preset.id,
+    name: preset.name,
+    author: preset.author,
+    algorithm: preset.algorithm,
+    tags: preset.tags,
+    updatedAt: preset.updated_at
+  };
+}
+
+/** Ficha del preset (§4.3 `/p/[id]`): resumen más `createdAt`, tampoco `data`. */
+export interface PresetDetail extends PresetSummary {
+  createdAt: number;
+}
+
+export function toPresetDetail(preset: Preset): PresetDetail {
+  return {
+    ...toPresetSummary(preset),
+    createdAt: preset.created_at
+  };
+}
+
 export interface ParsedPresetBody {
   name: string;
   author: string | null;

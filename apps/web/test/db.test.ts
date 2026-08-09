@@ -4,7 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
-import { createPreset, deletePreset, getPreset, listPresets, openDatabase, updatePreset } from '../src/lib/server/db';
+import {
+  createPreset,
+  deletePreset,
+  getPreset,
+  listPresets,
+  listRecentPublicPresets,
+  openDatabase,
+  searchPresets,
+  updatePreset
+} from '../src/lib/server/db';
 
 let dir: string;
 let dbPath: string;
@@ -204,6 +213,67 @@ describe('updatePreset', () => {
       data: '{}'
     });
     expect(result).toBeUndefined();
+  });
+});
+
+describe('listRecentPublicPresets', () => {
+  it('lista los presets públicos, más reciente primero, topeado al límite', async () => {
+    const first = createPreset(db, { name: 'First', algorithm: 1, data: '{}' });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const second = createPreset(db, { name: 'Second', algorithm: 1, data: '{}' });
+
+    expect(listRecentPublicPresets(db, 1).map((p) => p.id)).toEqual([second.id]);
+    expect(listRecentPublicPresets(db, 10).map((p) => p.id)).toEqual([second.id, first.id]);
+  });
+});
+
+describe('searchPresets', () => {
+  it('sin texto ni algoritmo lista todo, más reciente primero', async () => {
+    const first = createPreset(db, { name: 'First', algorithm: 1, data: '{}' });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const second = createPreset(db, { name: 'Second', algorithm: 2, data: '{}' });
+
+    expect(searchPresets(db, {}).map((p) => p.id)).toEqual([second.id, first.id]);
+  });
+
+  it('filtra por algoritmo sin texto', () => {
+    createPreset(db, { name: 'Alg1', algorithm: 1, data: '{}' });
+    const alg7 = createPreset(db, { name: 'Alg7', algorithm: 7, data: '{}' });
+
+    expect(searchPresets(db, { algorithm: 7 }).map((p) => p.id)).toEqual([alg7.id]);
+  });
+
+  it('busca por nombre', () => {
+    const bell = createPreset(db, { name: 'Bell Pluck', algorithm: 1, data: '{}' });
+    createPreset(db, { name: 'Rhodes Clásico', algorithm: 1, data: '{}' });
+
+    expect(searchPresets(db, { text: 'Bell' }).map((p) => p.id)).toEqual([bell.id]);
+  });
+
+  it('busca por etiqueta', () => {
+    const bright = createPreset(db, { name: 'Uno', algorithm: 1, data: '{}', tags: 'brillante' });
+    createPreset(db, { name: 'Dos', algorithm: 1, data: '{}', tags: 'calido' });
+
+    expect(searchPresets(db, { text: 'brillante' }).map((p) => p.id)).toEqual([bright.id]);
+  });
+
+  it('combina texto y algoritmo', () => {
+    const match = createPreset(db, { name: 'Bell Pluck', algorithm: 7, data: '{}' });
+    createPreset(db, { name: 'Bell Pad', algorithm: 1, data: '{}' });
+
+    expect(searchPresets(db, { text: 'Bell', algorithm: 7 }).map((p) => p.id)).toEqual([match.id]);
+  });
+
+  it('no rompe con sintaxis especial de fts5 en el texto de búsqueda', () => {
+    createPreset(db, { name: 'Normal', algorithm: 1, data: '{}' });
+
+    expect(() => searchPresets(db, { text: 'OR NOT "unterminated' })).not.toThrow();
+    expect(searchPresets(db, { text: 'OR NOT "unterminated' })).toEqual([]);
+  });
+
+  it('un texto en blanco se trata como ausente', () => {
+    const preset = createPreset(db, { name: 'Uno', algorithm: 1, data: '{}' });
+    expect(searchPresets(db, { text: '   ' }).map((p) => p.id)).toEqual([preset.id]);
   });
 });
 
