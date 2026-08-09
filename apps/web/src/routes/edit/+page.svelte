@@ -1,10 +1,14 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { createPatchStore } from '$lib/patch-store';
   import AlgorithmPicker from '$lib/components/AlgorithmPicker.svelte';
   import OperatorPanel from '$lib/components/OperatorPanel.svelte';
   import SpectrumAnalyzer from '$lib/components/SpectrumAnalyzer.svelte';
+  import OnScreenKeyboard from '$lib/components/OnScreenKeyboard.svelte';
   import { createFmSynthNode, type FmSynthNode } from '$lib/audio/fm-node';
+  import { connectComputerKeyboardInput, type NoteInputController } from '$lib/audio/keyboard-input';
+  import { connectMidiInput } from '$lib/audio/midi-input';
+  import { HeldNoteTracker } from '$lib/audio/held-notes';
 
   /**
    * Store autoritativo único del patch (RF-30), local a esta ruta: el resto
@@ -22,13 +26,11 @@
   }
 
   /**
-   * Audio en vivo para el analizador de espectro (RF-28): esta ruta no tenía
-   * ningún `FmSynthNode` conectado hasta ahora (RF-23, teclado/MIDI, llega en
-   * su propia historia). El único worklet de la página se crea al vuelo, con
-   * una nota de prueba fija — no un teclado — porque eso es todo lo que RF-28
-   * necesita para tener salida audible que analizar. El `AnalyserNode` cuelga
-   * en serie de la salida del worklet: `node → analyser → destination` es un
-   * único camino, no dos.
+   * Audio en vivo para el analizador de espectro (RF-28): el único worklet de
+   * la página (RT-2) se crea al vuelo, ya sea por esta nota de prueba fija o
+   * por la primera nota que llegue de teclado/MIDI (RF-23) más abajo — nunca
+   * una segunda instancia. El `AnalyserNode` cuelga en serie de la salida del
+   * worklet: `node → analyser → destination` es un único camino, no dos.
    */
   const PREVIEW_NOTE = 60;
   const PREVIEW_VELOCITY = 100;
@@ -50,13 +52,6 @@
   // RF-28 prohíbe. Mismo patrón que `loadFmSynthWorkletModule` en
   // `fm-node.ts` (RT-2).
   let previewPromise: Promise<AudioPreview | null> | null = null;
-
-  // Si se soltó el botón/tecla antes de que `ensurePreview()` resolviera, la
-  // continuación de `startPreviewNote` no puede confiar en `preview` (sigue
-  // en `null`) para saber si todavía corresponde encender la nota — sin este
-  // flag, ese `noteOn` tardío queda sonando para siempre porque el `noteOff`
-  // que le correspondía ya se perdió contra un `preview` todavía nulo.
-  let heldNote = false;
 
   // Si el componente se destruye (navegación fuera de /edit) mientras
   // `createFmSynthNode` sigue en curso, `onDestroy` ve `preview === null` y
@@ -103,17 +98,60 @@
     return created;
   }
 
-  async function startPreviewNote(): Promise<void> {
-    heldNote = true;
+  /**
+   * El botón de prueba, el teclado en pantalla, el teclado físico y la
+   * entrada MIDI (RF-23) comparten el mismo `preview` — un único worklet por
+   * página (RT-2) — y por eso también comparten UNA sola cuenta de qué notas
+   * están sostenidas: las cuatro fuentes pueden tocar la misma nota MIDI 60
+   * (la tecla física 'a', "Tecla C4" en pantalla y `PREVIEW_NOTE` coinciden a
+   * propósito). Si cada fuente llevara su propio estado de "sostenida"
+   * (como ocurría antes con un `heldNote` separado para el botón de
+   * prueba), soltar cualquiera de las fuentes cortaría la nota aunque otra
+   * la siga sosteniendo. `HeldNoteTracker` cuenta por fuente: sólo la
+   * primera en presionar dispara el `noteOn` real y sólo la última en
+   * soltar dispara el `noteOff`.
+   */
+  const heldNotes = new HeldNoteTracker();
+
+  // Notas para las que ya se envió el `noteOn` real al motor. Necesario
+  // además de `heldNotes`: si la nota se suelta y se vuelve a presionar
+  // mientras la PRIMERA llamada a `ensurePreview()` sigue pendiente (sólo
+  // pasa en la nota inicial de la página, antes de que el worklet exista),
+  // dos invocaciones de `playNote` esperan la misma promesa memoizada y las
+  // dos verían `heldNotes.isHeld(note)` en `true` al resolver — sin esta
+  // marca, ambas dispararían su propio `noteOn` para lo que el conteo de
+  // `heldNotes` considera una sola nota sostenida.
+  const sentNoteOn = new Set<number>();
+
+  async function playNote(note: number, velocity: number): Promise<void> {
+    if (!heldNotes.press(note)) return;
     const active = await ensurePreview();
-    if (!active || !heldNote) return;
+    if (!active) return;
+    // `resume()` es OTRO punto de suspensión (típico en la primera nota de
+    // la sesión, con el `AudioContext` recién creado en `'suspended'`): el
+    // chequeo de `heldNotes`/`sentNoteOn` tiene que repetirse DESPUÉS de él,
+    // no sólo después de `ensurePreview()` — si se suelta la nota mientras
+    // `resume()` está pendiente, comprobar sólo antes de ese await deja
+    // pasar un `noteOn` para una nota que ya nadie sostiene, y sin `noteOff`
+    // que lo compense queda sonando para siempre.
     if (active.context.state === 'suspended') await active.context.resume();
-    active.node.noteOn(PREVIEW_NOTE, PREVIEW_VELOCITY);
+    if (!heldNotes.isHeld(note) || sentNoteOn.has(note)) return;
+    sentNoteOn.add(note);
+    active.node.noteOn(note, velocity);
+  }
+
+  function stopNote(note: number): void {
+    if (!heldNotes.release(note)) return;
+    sentNoteOn.delete(note);
+    preview?.node.noteOff(note);
+  }
+
+  async function startPreviewNote(): Promise<void> {
+    await playNote(PREVIEW_NOTE, PREVIEW_VELOCITY);
   }
 
   function stopPreviewNote(): void {
-    heldNote = false;
-    preview?.node.noteOff(PREVIEW_NOTE);
+    stopNote(PREVIEW_NOTE);
   }
 
   function onPreviewKeydown(event: KeyboardEvent): void {
@@ -129,9 +167,36 @@
     stopPreviewNote();
   }
 
+  let keyboardController: NoteInputController | null = null;
+  let midiController: NoteInputController | null = null;
+
+  onMount(() => {
+    keyboardController = connectComputerKeyboardInput({
+      onNoteOn: (note, velocity) => void playNote(note, velocity),
+      onNoteOff: (note) => stopNote(note)
+    });
+
+    // Web MIDI es opcional (RNF-8): en un navegador que no lo expone, o si
+    // `requestMIDIAccess` rechaza, `connectMidiInput` resuelve `null` sin
+    // lanzar y el teclado en pantalla/físico siguen funcionando igual.
+    void connectMidiInput({
+      onNoteOn: (note, velocity) => void playNote(note, velocity),
+      onNoteOff: (note) => stopNote(note)
+    }).then((controller) => {
+      if (destroyed) {
+        controller?.disconnect();
+        return;
+      }
+      midiController = controller;
+    });
+  });
+
   onDestroy(() => {
     destroyed = true;
-    heldNote = false;
+    heldNotes.clear();
+    sentNoteOn.clear();
+    keyboardController?.disconnect();
+    midiController?.disconnect();
     preview?.node.disconnect();
     preview?.context.close().catch(() => {});
   });
@@ -157,6 +222,12 @@
         <OperatorPanel {operator} {index} onparamchange={changeOperatorParam} />
       {/each}
     </div>
+  </section>
+
+  <section>
+    <h2>Teclado</h2>
+    <p>Tocable por MIDI, teclado en pantalla o teclado físico de la computadora (fila A–; sobre C4).</p>
+    <OnScreenKeyboard onnoteon={(note, velocity) => void playNote(note, velocity)} onnoteoff={stopNote} />
   </section>
 
   <section>
