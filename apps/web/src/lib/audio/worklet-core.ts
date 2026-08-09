@@ -2,7 +2,7 @@ import { createDefaultPatch, OPERATOR_COUNT, validatePatch, type Patch } from '@
 import { createEngine, gainToOutputLevel, outputLevelToGain, type Engine, type EngineMetrics } from '@fm/engine';
 import { GainSmootherBank } from './gain-smoother';
 import type { HostToWorkletMessage } from './messages';
-import { setPatchParam } from './patch-param';
+import { setPatchParam, type PatchParamValue } from './patch-param';
 
 export interface FmWorkletCoreOptions {
   sampleRate: number;
@@ -10,7 +10,9 @@ export interface FmWorkletCoreOptions {
   polyphony?: number;
 }
 
-type PendingPatchMessage = { kind: 'patch'; patch: Patch } | { kind: 'param'; path: string; value: number };
+type PendingPatchMessage =
+  | { kind: 'patch'; patch: Patch }
+  | { kind: 'param'; path: string; value: PatchParamValue };
 
 interface PendingNote {
   on: boolean;

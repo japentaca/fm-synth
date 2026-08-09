@@ -1,6 +1,6 @@
 import { writable, type Readable } from 'svelte/store';
 import { createDefaultPatch, validatePatch, type Patch } from '@fm/core';
-import { setPatchParam } from './audio/patch-param';
+import { setPatchParam, type PatchParamValue } from './audio/patch-param';
 
 /**
  * Lo que necesita el store del otro lado del port — sólo la forma de
@@ -12,7 +12,7 @@ import { setPatchParam } from './audio/patch-param';
  */
 export interface PatchSink {
   setPatch(patch: Patch): void;
-  setParam(path: string, value: number): void;
+  setParam(path: string, value: PatchParamValue): void;
 }
 
 /**
@@ -34,11 +34,16 @@ export interface PatchStore extends Readable<Patch> {
    */
   load(patch: Patch): boolean;
   /**
-   * Ajusta una hoja numérica por su path con puntos (p.ej.
-   * `operators.0.outputLevel`). Rechaza (y no cambia nada) si el path no
-   * resuelve a una hoja numérica existente.
+   * Ajusta una hoja escalar por su path con puntos (p.ej.
+   * `operators.0.outputLevel`, `operators.0.mode`). Rechaza (y no cambia
+   * nada) si el path no resuelve a una hoja existente del mismo tipo que
+   * `value`, o si el patch resultante no satisface el esquema (§4.1) — el
+   * mismo `validatePatch` que usa `load`, para que un valor de tipo correcto
+   * pero fuera de rango (p.ej. `coarse` en 999) no deje al store como única
+   * representación autoritativa (RF-30) divergiendo del motor, que sí valida
+   * antes de aplicar (`worklet-core.ts`).
    */
-  setParam(path: string, value: number): boolean;
+  setParam(path: string, value: PatchParamValue): boolean;
   /**
    * Conecta (o desconecta con `null`) el sink que recibe los mensajes hacia
    * el worklet. Al conectar uno nuevo le manda el patch vigente completo,
@@ -115,9 +120,9 @@ export function createPatchStore(initial: Patch = createDefaultPatch()): PatchSt
     return true;
   }
 
-  function setParam(path: string, value: number): boolean {
+  function setParam(path: string, value: PatchParamValue): boolean {
     const updated = setPatchParam(current, path, value);
-    if (updated === null) return false;
+    if (updated === null || !validatePatch(updated).valid) return false;
     current = deepFreeze(updated);
     sink?.setParam(path, value);
     set(current);

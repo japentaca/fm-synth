@@ -111,6 +111,21 @@ describe('FmWorkletCore', () => {
     expect(Array.from(processBlock(withIgnoredParam))).toEqual(Array.from(processBlock(control)));
   });
 
+  it('un param sobre una hoja de texto (operators.N.mode) se aplica igual que uno numérico', () => {
+    const control = newCore();
+    control.handleMessage({ type: 'note', on: true, note: 69, velocity: 100 });
+    processBlock(control);
+
+    const withModeChange = newCore();
+    withModeChange.handleMessage({ type: 'note', on: true, note: 69, velocity: 100 });
+    processBlock(withModeChange);
+    withModeChange.handleMessage({ type: 'param', path: 'operators.0.mode', value: 'fixed' });
+
+    expect(Array.from(processBlock(withModeChange))).not.toEqual(
+      Array.from(processBlock(control))
+    );
+  });
+
   it('un mensaje malformado que se cuela más allá del chequeo de forma no deja la cola trabada para siempre', () => {
     const core = newCore();
     core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100 });

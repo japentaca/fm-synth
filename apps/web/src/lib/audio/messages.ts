@@ -1,4 +1,5 @@
 import type { Patch } from '@fm/core';
+import type { PatchParamValue } from './patch-param';
 
 /**
  * Mensajería host → worklet (RT-3, AD-17). Sin AudioParam automatizables: el
@@ -9,7 +10,7 @@ import type { Patch } from '@fm/core';
  */
 export type HostToWorkletMessage =
   | { type: 'patch'; patch: Patch }
-  | { type: 'param'; path: string; value: number }
+  | { type: 'param'; path: string; value: PatchParamValue }
   | { type: 'note'; on: boolean; note: number; velocity: number; frameOffset?: number };
 
 /**

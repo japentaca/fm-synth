@@ -9,9 +9,12 @@ function get<T>(store: { subscribe: (run: (value: T) => void) => () => void }): 
   return value;
 }
 
-function fakeSink(): PatchSink & { patches: Patch[]; params: { path: string; value: number }[] } {
+function fakeSink(): PatchSink & {
+  patches: Patch[];
+  params: { path: string; value: number | string | boolean }[];
+} {
   const patches: Patch[] = [];
-  const params: { path: string; value: number }[] = [];
+  const params: { path: string; value: number | string | boolean }[] = [];
   return {
     patches,
     params,
@@ -65,6 +68,54 @@ describe('createPatchStore', () => {
 
     expect(ok).toBe(false);
     expect(store.current).toBe(before);
+  });
+
+  it('setParam ajusta una hoja de texto (mode/curva) como la numérica', () => {
+    const store = createPatchStore();
+
+    const ok = store.setParam('operators.0.mode', 'fixed');
+
+    expect(ok).toBe(true);
+    expect(store.current.operators[0].mode).toBe('fixed');
+  });
+
+  it('setParam ajusta una hoja booleana (enabled)', () => {
+    const store = createPatchStore();
+
+    const ok = store.setParam('operators.0.enabled', false);
+
+    expect(ok).toBe(true);
+    expect(store.current.operators[0].enabled).toBe(false);
+  });
+
+  it('setParam rechaza un valor de tipo distinto al de la hoja existente', () => {
+    const store = createPatchStore();
+    const before = store.current;
+
+    expect(store.setParam('operators.0.outputLevel', 'no numérico' as unknown as number)).toBe(
+      false
+    );
+    expect(store.setParam('operators.0.mode', 42 as unknown as string)).toBe(false);
+    expect(store.setParam('operators.0.enabled', 'true' as unknown as boolean)).toBe(false);
+    expect(store.current).toBe(before);
+  });
+
+  it('setParam rechaza un valor del tipo correcto pero fuera de esquema (§4.1, RF-30)', () => {
+    const store = createPatchStore();
+    const sink = fakeSink();
+    store.attach(sink);
+    const before = store.current;
+
+    // `coarse` es 0..31: 999 tiene el tipo correcto (number) y pasa el
+    // chequeo de hoja, pero violaría el esquema. Sin este rechazo el store
+    // quedaría con un valor que el motor (que sí valida, `worklet-core.ts`)
+    // descartaría — la interfaz mostraría algo que el audio nunca aplicó.
+    expect(store.setParam('operators.0.coarse', 999)).toBe(false);
+    // `mode` es un string, pero sólo 'ratio'|'fixed' son válidos.
+    expect(store.setParam('operators.0.mode', 'square')).toBe(false);
+
+    expect(store.current).toBe(before);
+    expect(sink.params).toEqual([]);
   });
 
   it('load reemplaza el patch completo cuando es válido', () => {

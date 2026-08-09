@@ -1,6 +1,7 @@
 import type { Patch } from '@fm/core';
 import { base } from '$app/paths';
 import type { HostToWorkletMessage, WorkletMetricsMessage } from './messages';
+import type { PatchParamValue } from './patch-param';
 import { FM_SYNTH_PROCESSOR_NAME } from './processor-name';
 
 // `fm-processor.ts` se compila aparte (scripts/build-worklet.mjs) a
@@ -71,7 +72,7 @@ export class FmSynthNode extends AudioWorkletNode {
     this.send({ type: 'patch', patch });
   }
 
-  setParam(path: string, value: number): void {
+  setParam(path: string, value: PatchParamValue): void {
     this.send({ type: 'param', path, value });
   }
 
