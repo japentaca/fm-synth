@@ -19,6 +19,16 @@ export interface EngineMetricsSnapshot {
 
 export type MetricsListener = (metrics: EngineMetricsSnapshot) => void;
 
+/**
+ * `isHostToWorkletMessage` (el límite del worklet) exige `atFrame` entero;
+ * un valor no finito se descarta a `undefined` (el evento cae al frame 0 de
+ * respaldo, en vez de que el mensaje ENTERO se rechace en el límite).
+ */
+function roundAtFrame(atFrame: number | undefined): number | undefined {
+  if (atFrame === undefined || !Number.isFinite(atFrame)) return undefined;
+  return Math.round(atFrame);
+}
+
 // Guarda la PROMESA en curso, no sólo si ya terminó: si dos llamadores piden
 // el nodo para el mismo contexto antes de que el primer `addModule` resuelva,
 // comprobar-y-marcar-después-del-await deja una ventana donde ambos ven "no
@@ -76,12 +86,20 @@ export class FmSynthNode extends AudioWorkletNode {
     this.send({ type: 'param', path, value });
   }
 
-  noteOn(note: number, velocity: number, frameOffset?: number): void {
-    this.send({ type: 'note', on: true, note, velocity, frameOffset });
+  /**
+   * `atFrame`: frame absoluto en `context.currentTime * context.sampleRate`
+   * (RF-22). El límite del worklet (`isHostToWorkletMessage`) exige que sea
+   * un entero — se redondea acá, en el único punto de entrada público de
+   * `atFrame`, para que un llamador que pase un valor fraccionario (p.ej. sin
+   * pasar por `Math.round` como sí hace `NoteRouter`) no vea su evento
+   * descartado entero en el límite en vez de sonar cerca de la muestra pedida.
+   */
+  noteOn(note: number, velocity: number, atFrame?: number): void {
+    this.send({ type: 'note', on: true, note, velocity, atFrame: roundAtFrame(atFrame) });
   }
 
-  noteOff(note: number, frameOffset?: number): void {
-    this.send({ type: 'note', on: false, note, velocity: 0, frameOffset });
+  noteOff(note: number, atFrame?: number): void {
+    this.send({ type: 'note', on: false, note, velocity: 0, atFrame: roundAtFrame(atFrame) });
   }
 
   private send(message: HostToWorkletMessage): void {

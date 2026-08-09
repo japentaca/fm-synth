@@ -9,9 +9,9 @@ function newCore(): FmWorkletCore {
   return new FmWorkletCore({ sampleRate: SAMPLE_RATE });
 }
 
-function processBlock(core: FmWorkletCore): Float32Array {
+function processBlock(core: FmWorkletCore, blockStartFrame?: number): Float32Array {
   const output = new Float32Array(core.engine.blockSize);
-  core.process(output);
+  core.process(output, blockStartFrame);
   return output;
 }
 
@@ -28,12 +28,98 @@ describe('FmWorkletCore', () => {
 
   it('un mensaje note se aplica en el límite del bloque, con precisión de muestra adentro', () => {
     const core = newCore();
-    core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100, frameOffset: 10 });
+    core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100, atFrame: 10 });
 
     const output = processBlock(core);
 
     expect(output.subarray(0, 10).every((sample) => sample === 0)).toBe(true);
     expect(output.subarray(10).some((sample) => sample !== 0)).toBe(true);
+  });
+
+  it('un atFrame que cae en un bloque posterior se resuelve contra el frame de arranque de ESE bloque (RF-22), no del que estaba activo cuando se armó el mensaje', () => {
+    const core = newCore();
+    const blockSize = core.engine.blockSize;
+
+    // El mensaje se arma ANTES de procesar el bloque 0, pero apunta a un
+    // frame absoluto que cae en el bloque 1 — nunca debería sonar en el 0.
+    core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100, atFrame: blockSize + 5 });
+    const firstBlock = processBlock(core, 0);
+    expect(firstBlock.every((sample) => sample === 0)).toBe(true);
+
+    const secondBlock = processBlock(core, blockSize);
+    expect(secondBlock.subarray(0, 5).every((sample) => sample === 0)).toBe(true);
+    expect(secondBlock.subarray(5).some((sample) => sample !== 0)).toBe(true);
+  });
+
+  // Regresión: un `noteOff` encolado DESPUÉS de un `noteOn` de la misma nota,
+  // pero cuyo `atFrame` cae en un bloque anterior al del `noteOn` (llegan
+  // fuera de orden cronológico), no puede "adelantarse" y aplicarse solo —
+  // eso apagaría una voz que ni siquiera se encendió todavía, y cuando el
+  // `noteOn` finalmente se aplique unos bloques después, ya no queda ningún
+  // `noteOff` pendiente que la pare: la nota queda sonando para siempre. El
+  // orden de llegada por nota se preserva aunque el atFrame individual de
+  // cada evento diga otra cosa.
+  it('un noteOff encolado después de un noteOn de la misma nota nunca se aplica antes que ese noteOn, aunque su atFrame sea anterior — la nota no queda sonando para siempre', () => {
+    const core = newCore();
+    const blockSize = core.engine.blockSize;
+    const output = new Float32Array(blockSize);
+
+    core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100, atFrame: 2 * blockSize });
+    core.handleMessage({ type: 'note', on: false, note: 69, velocity: 0, atFrame: blockSize + 5 });
+
+    // Ninguno de los dos eventos le toca todavía a los bloques 0 y 1: el
+    // `off` no puede "adelantarse" a su propio `on`, que sigue diferido.
+    expect(core.process(output, 0).activeVoices).toBe(0);
+    expect(core.process(output, blockSize).activeVoices).toBe(0);
+
+    // El `on` finalmente se aplica en el bloque 2 — la voz se enciende.
+    core.process(output, 2 * blockSize);
+
+    // Con el orden preservado, el `off` (encolado detrás del `on`) todavía
+    // está pendiente y se aplica poco después: la voz vuelve a idle sin
+    // quedar atascada sonando para siempre (rates 99, envolvente por defecto
+    // — release casi instantáneo, unos pocos bloques alcanzan de sobra).
+    let activeVoices = 1;
+    for (let i = 0; i < 50 && activeVoices > 0; i += 1) {
+      activeVoices = core.process(output, (3 + i) * blockSize).activeVoices;
+    }
+    expect(activeVoices).toBe(0);
+  });
+
+  // Regresión: un `atFrame` finito pero absurdamente lejano (más allá de
+  // cualquier programación real) no puede quedar diferido para siempre — eso
+  // dejaría la nota atascada en cola indefinidamente y, por el orden
+  // preservado por nota, bloquearía también cualquier evento posterior de esa
+  // MISMA nota. Más allá del horizonte de diferimiento se aplica ya, con
+  // mejor esfuerzo, en vez de encolarse sin límite.
+  it('un atFrame absurdamente lejano no queda diferido para siempre ni bloquea eventos posteriores de la misma nota', () => {
+    const core = newCore();
+    const blockSize = core.engine.blockSize;
+    const output = new Float32Array(blockSize);
+
+    core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100, atFrame: 1e15 });
+    const metricsAfterFirstBlock = core.process(output, 0);
+    // Se aplica ya (mejor esfuerzo), no queda diferido esperando el frame 1e15.
+    expect(metricsAfterFirstBlock.activeVoices).toBe(1);
+
+    core.handleMessage({ type: 'note', on: false, note: 69, velocity: 0, atFrame: 1e15 + 1 });
+    let activeVoices = metricsAfterFirstBlock.activeVoices;
+    for (let i = 0; i < 50 && activeVoices > 0; i += 1) {
+      activeVoices = core.process(output, (1 + i) * blockSize).activeVoices;
+    }
+    expect(activeVoices).toBe(0);
+  });
+
+  it('sin blockStartFrame explícito (Node sin adaptador, RNF-6), el contador interno igual resuelve un atFrame del bloque siguiente', () => {
+    const core = newCore();
+    const blockSize = core.engine.blockSize;
+
+    processBlock(core); // bloque 0: silencio, avanza el contador interno a blockSize
+    core.handleMessage({ type: 'note', on: true, note: 69, velocity: 100, atFrame: blockSize + 7 });
+    const output = processBlock(core); // bloque 1, sin pasar blockStartFrame
+
+    expect(output.subarray(0, 7).every((sample) => sample === 0)).toBe(true);
+    expect(output.subarray(7).some((sample) => sample !== 0)).toBe(true);
   });
 
   it('un mensaje patch reemplaza el patch vigente antes del siguiente process()', () => {

@@ -18,13 +18,26 @@ interface PendingNote {
   on: boolean;
   note: number;
   velocity: number;
-  frameOffset: number;
+  // Absoluto (reloj del `AudioContext`), sin resolver todavía: el bloque en
+  // el que este evento va a caer recién se conoce en `process()`, no acá.
+  atFrame: number | undefined;
 }
 
 function clampFrameOffset(frameOffset: number, blockSize: number): number {
   if (!Number.isInteger(frameOffset) || frameOffset < 0 || frameOffset >= blockSize) return 0;
   return frameOffset;
 }
+
+// Horizonte máximo de diferimiento, en bloques: un `atFrame` que caiga más
+// allá de esto se trata como si ya le tocara a ESTE bloque en vez de quedar
+// diferido para siempre. `host-message-validation.ts` exige que `atFrame` sea
+// un entero finito, pero "finito" incluye valores absurdos (p.ej. `1e15`) que
+// ningún llamador real (`NoteRouter.computeAtFrame` usa `context.currentTime`
+// real) podría producir — sin este tope, un valor así nunca cumpliría
+// `relative < blockSize` y se reencolaría en `stillPending` para siempre,
+// bloqueando además (vía `blockedNotes`) cualquier evento posterior de la
+// MISMA nota.
+const MAX_DEFERRAL_BLOCKS = 64;
 
 /**
  * `algorithm` reordena por completo qué operador modula a cuál — no es un
@@ -70,6 +83,12 @@ export class FmWorkletCore {
   private readonly pendingPatchMessages: PendingPatchMessage[] = [];
   private readonly pendingNotes: PendingNote[] = [];
 
+  // Reloj de respaldo cuando quien llama a `process()` no conoce el frame
+  // absoluto real (Node, RNF-6: el motor corre sin adaptador del navegador).
+  // En el worklet real, `fm-processor.ts` pasa el `currentFrame` verdadero
+  // del `AudioWorkletGlobalScope` y este contador nunca se usa.
+  private fallbackBlockStartFrame = 0;
+
   constructor(options: FmWorkletCoreOptions) {
     this.engine = createEngine({
       sampleRate: options.sampleRate,
@@ -98,11 +117,15 @@ export class FmWorkletCore {
         this.pendingPatchMessages.push({ kind: 'param', path: message.path, value: message.value });
         break;
       case 'note':
+        // No se resuelve a offset de bloque acá: a esta altura no se sabe
+        // todavía en qué bloque va a caer (el mensaje puede llegar entre dos
+        // `process()`). Se resuelve en `process()`, con el frame de arranque
+        // del bloque que de verdad lo va a procesar.
         this.pendingNotes.push({
           on: message.on,
           note: message.note,
           velocity: message.velocity,
-          frameOffset: clampFrameOffset(message.frameOffset ?? 0, this.engine.blockSize)
+          atFrame: message.atFrame
         });
         break;
       default:
@@ -112,32 +135,76 @@ export class FmWorkletCore {
     }
   }
 
-  /** Escribe exactamente `blockSize` muestras en `output` y devuelve las métricas vigentes. */
-  process(output: Float32Array): EngineMetrics {
+  /**
+   * Escribe exactamente `blockSize` muestras en `output` y devuelve las
+   * métricas vigentes. `blockStartFrame` es el frame absoluto (reloj del
+   * `AudioContext`) del primer sample de este bloque — en el worklet real,
+   * `fm-processor.ts` pasa el `currentFrame` del `AudioWorkletGlobalScope`;
+   * sin él (Node, RNF-6), se usa un contador propio que avanza `blockSize`
+   * por llamada.
+   */
+  process(output: Float32Array, blockStartFrame?: number): EngineMetrics {
+    const startFrame = blockStartFrame ?? this.fallbackBlockStartFrame;
+
     const patchChanged = this.applyPendingMessages();
     const enginePatch = this.buildEnginePatch(patchChanged);
     if (enginePatch !== null) {
       this.engine.setPatch(enginePatch);
     }
 
+    // Un evento sin `atFrame` (fuente que no pudo referenciar el reloj del
+    // `AudioContext`, p.ej. antes de que exista un `preview` activo) cae en
+    // el frame 0 de este bloque, igual que antes de RF-22. Uno CON `atFrame`
+    // se resuelve relativo a ESTE bloque, no al que estaba activo cuando se
+    // armó el mensaje en el hilo principal — y si todavía no le toca a este
+    // bloque (cae en uno futuro), se deja en la cola en vez de aplicarlo ya:
+    // sin esto, cualquier atFrame fuera del rango [0, blockSize) del bloque
+    // ACTUAL colapsaría a 0 y sonaría un bloque entero antes de tiempo.
+    const stillPending: PendingNote[] = [];
+    // Una nota bloqueada (diferida) no puede dejar pasar un evento SUYO más
+    // nuevo por delante: si el `on` de la nota 60 todavía no le toca a este
+    // bloque pero el `off` encolado después de él sí, aplicar el `off`
+    // primero sería apagar una voz que ni siquiera se encendió todavía — y
+    // cuando el `on` finalmente se aplique, unos bloques después, ya no
+    // queda ningún `off` pendiente que lo pare: la nota queda sonando para
+    // siempre. Preservar el orden de llegada por nota (no sólo el atFrame de
+    // cada evento en aislado) es lo que evita eso.
+    const blockedNotes = new Set<number>();
     for (const note of this.pendingNotes) {
+      const relativeRaw = note.atFrame === undefined ? 0 : note.atFrame - startFrame;
+      // Más allá del horizonte de diferimiento, se trata como si ya le
+      // tocara a este bloque (mejor esfuerzo ahora) en vez de diferirlo para
+      // siempre — ver comentario de `MAX_DEFERRAL_BLOCKS`.
+      const relative = relativeRaw >= this.engine.blockSize * MAX_DEFERRAL_BLOCKS ? 0 : relativeRaw;
+      const dueThisBlock = relative < this.engine.blockSize;
+
+      if (!dueThisBlock || blockedNotes.has(note.note)) {
+        stillPending.push(note);
+        blockedNotes.add(note.note);
+        continue;
+      }
+
+      const frameOffset = clampFrameOffset(relative, this.engine.blockSize);
+
       // Un ítem que falla (p.ej. la cola de eventos del motor llena, RF-22)
       // no puede dejar la cola sin vaciar: eso repetiría el mismo fallo en
       // cada bloque futuro para siempre — silencio irrecuperable sin
       // recarga, el fallo de límite que §4.1 existe para evitar.
       try {
         if (note.on) {
-          this.engine.noteOn(note.note, note.velocity, note.frameOffset);
+          this.engine.noteOn(note.note, note.velocity, frameOffset);
         } else {
-          this.engine.noteOff(note.note, note.frameOffset);
+          this.engine.noteOff(note.note, frameOffset);
         }
       } catch {
         // Se descarta este evento; los demás y los bloques futuros siguen.
       }
     }
     this.pendingNotes.length = 0;
+    this.pendingNotes.push(...stillPending);
 
     this.engine.process(output);
+    this.fallbackBlockStartFrame = startFrame + this.engine.blockSize;
     return this.engine.metrics();
   }
 

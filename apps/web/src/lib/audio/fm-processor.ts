@@ -1,45 +1,12 @@
 /// <reference path="./audio-worklet-global.d.ts" />
 
-import type { HostToWorkletMessage, WorkletMetricsMessage } from './messages';
+import type { WorkletMetricsMessage } from './messages';
+import { isHostToWorkletMessage } from './host-message-validation';
 import { FM_SYNTH_PROCESSOR_NAME } from './processor-name';
 import { FmWorkletCore } from './worklet-core';
 
 /** Cada cuántos bloques se reporta una medición: cada uno sería ruido en el port sin aportar nada nuevo. */
 const METRICS_INTERVAL_BLOCKS = 20;
-
-/**
- * Valida la forma completa del mensaje, no sólo `type`: es el límite real
- * entre lo que llega por `postMessage` —potencialmente cualquier cosa— y lo
- * que el motor puede recibir. Un `param` con `path` no-string o `value` no
- * numérico, colado más allá de un chequeo superficial, corrompería la cola
- * de mensajes pendientes de `FmWorkletCore` de forma permanente (§4.1).
- */
-function isHostToWorkletMessage(value: unknown): value is HostToWorkletMessage {
-  if (typeof value !== 'object' || value === null || !('type' in value)) return false;
-
-  switch (value.type) {
-    case 'patch':
-      return 'patch' in value && typeof value.patch === 'object' && value.patch !== null;
-    case 'param':
-      return (
-        'path' in value &&
-        typeof value.path === 'string' &&
-        'value' in value &&
-        typeof value.value === 'number'
-      );
-    case 'note':
-      return (
-        'on' in value &&
-        typeof value.on === 'boolean' &&
-        'note' in value &&
-        typeof value.note === 'number' &&
-        'velocity' in value &&
-        typeof value.velocity === 'number'
-      );
-    default:
-      return false;
-  }
-}
 
 /**
  * Única instancia de worklet, sin asignación por voz (RT-1, RT-2). Todo lo
@@ -76,7 +43,11 @@ class FmSynthProcessor extends AudioWorkletProcessor {
       const primary = channels[0];
       if (primary === undefined) return true;
 
-      const metrics = this.core.process(primary);
+      // `currentFrame` (global del `AudioWorkletGlobalScope`) es el frame
+      // absoluto del primer sample de ESTE bloque, en el mismo reloj que
+      // `context.currentTime * context.sampleRate` del hilo principal — es
+      // lo que permite resolver `atFrame` a un offset de bloque real (RF-22).
+      const metrics = this.core.process(primary, currentFrame);
 
       // Duplicar mono al resto de los canales si el nodo se conectó a una
       // salida con más de uno: sin esto sonaría sólo por el canal 0.

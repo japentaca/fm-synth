@@ -11,7 +11,13 @@ import type { PatchParamValue } from './patch-param';
 export type HostToWorkletMessage =
   | { type: 'patch'; patch: Patch }
   | { type: 'param'; path: string; value: PatchParamValue }
-  | { type: 'note'; on: boolean; note: number; velocity: number; frameOffset?: number };
+  // `atFrame` es un índice de muestra ABSOLUTO en el reloj compartido del
+  // `AudioContext` (`currentTime * sampleRate`), no un offset relativo al
+  // bloque: el hilo principal no sabe en qué bloque va a caer este mensaje
+  // cuando lo manda (RF-22). El worklet, que sí conoce el bloque que está
+  // por procesar (`currentFrame`), resuelve el offset relativo recién en
+  // `FmWorkletCore.process`.
+  | { type: 'note'; on: boolean; note: number; velocity: number; atFrame?: number };
 
 /**
  * Mensajería worklet → host. Sólo mediciones (AD-19): el patch nunca vuelve

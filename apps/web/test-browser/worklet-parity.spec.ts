@@ -73,7 +73,7 @@ function renderNodeReference(totalBlocks: number, outputLevel: number): Float32A
   const block = new Float32Array(BLOCK_SIZE);
   for (let i = 0; i < totalBlocks; i += 1) {
     if (i === 0) core.handleMessage({ type: 'patch', patch });
-    if (i === 1) core.handleMessage({ type: 'note', on: true, note: NOTE, velocity: VELOCITY, frameOffset: 0 });
+    if (i === 1) core.handleMessage({ type: 'note', on: true, note: NOTE, velocity: VELOCITY, atFrame: 0 });
     core.process(block);
     out.set(block, i * BLOCK_SIZE);
   }
