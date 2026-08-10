@@ -7,7 +7,7 @@ build/
 *.db
 *.db-wal
 *.db-shm
-.apts/agent-resilience-log.jsonl
+.apts/
 test-results/
 playwright-report/
 apps/web/static/fm-processor.js
